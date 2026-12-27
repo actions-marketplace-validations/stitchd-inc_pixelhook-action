@@ -28,10 +28,17 @@ describe("saveCaptureFiles", () => {
   it("downloads binaries and writes text outputs with the right extensions", async () => {
     const dir = tmp();
     const client = mockClient();
+    const accessibility = {
+      engine: "axe-core 4.14.1",
+      standard: "WCAG 2.2 AA",
+      counts: { critical: 0, serious: 0, moderate: 0, minor: 0 },
+      violations: [],
+      needsReview: [],
+    };
     const files = await saveCaptureFiles(
       client,
-      { id: "cap_1", status: "completed", extractedJson: { markdown: "# Hi", metadata: { title: "Hi" } } },
-      ["png", "pdf", "markdown", "metadata", "text"],
+      { id: "cap_1", status: "completed", extractedJson: { markdown: "# Hi", metadata: { title: "Hi" }, accessibility } },
+      ["png", "pdf", "markdown", "metadata", "accessibility", "text"],
       dir,
       "a.dev-home-desktop",
     );
@@ -40,10 +47,12 @@ describe("saveCaptureFiles", () => {
       "a.dev-home-desktop.pdf",
       "a.dev-home-desktop.md",
       "a.dev-home-desktop.metadata.json",
+      "a.dev-home-desktop.accessibility.json",
     ]);
     expect(client.downloadArtifact).toHaveBeenNthCalledWith(1, "cap_1", undefined);
     expect(client.downloadArtifact).toHaveBeenNthCalledWith(2, "cap_1", "pdf");
     expect(readFileSync(files[2], "utf8")).toBe("# Hi");
     expect(JSON.parse(readFileSync(files[3], "utf8"))).toEqual({ title: "Hi" });
+    expect(JSON.parse(readFileSync(files[4], "utf8"))).toEqual(accessibility);
   });
 });
