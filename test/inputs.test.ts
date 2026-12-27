@@ -86,6 +86,7 @@ describe("parseFormats", () => {
   it("accepts known formats and at most one image format", () => {
     expect(parseFormats("")).toEqual(["png"]);
     expect(parseFormats("webp, pdf, markdown, metadata")).toEqual(["webp", "pdf", "markdown", "metadata"]);
+    expect(parseFormats("png, accessibility")).toEqual(["png", "accessibility"]);
     expect(() => parseFormats("png,jpeg")).toThrow(/only one image format, got: png, jpeg/);
     expect(() => parseFormats("png,bmp")).toThrow(/"formats" has an unknown value "bmp"/);
   });

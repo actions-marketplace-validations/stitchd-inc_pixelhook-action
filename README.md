@@ -176,7 +176,7 @@ You can use either option alone. For the country list and the full pricing, read
 | `base-url` | `https://pixelhook.dev` | Pixelhook API base URL. |
 | `mode` | `capture` | `capture`, `flow`, `audit` or `compare`. |
 | `urls` | | Capture mode. Pages to capture, separated by newlines or commas. On `deployment_status`, the deployment URL is used when this is empty. |
-| `formats` | `png` | Capture mode. `png`, `jpeg`, `avif`, `webp`, `tiff`, `gif`, `pdf`, `video`, `html`, `mhtml`, `markdown`, `text`, `metadata`, `elements`, `json`, `audit`. At most one image format. |
+| `formats` | `png` | Capture mode. `png`, `jpeg`, `avif`, `webp`, `tiff`, `gif`, `pdf`, `video`, `html`, `mhtml`, `markdown`, `text`, `metadata`, `elements`, `json`, `audit`, `accessibility` (WCAG 2.2 A and AA problems, 1 extra credit; an API key made before this format existed does not allow it). At most one image format. |
 | `device-profiles` | `desktop` | Capture mode. `desktop`, `desktop_1440p`, `desktop_4k`, `laptop`, `ipad_pro`, `iphone_15_pro`, `pixel_8`. The action makes one capture for each URL and each device. |
 | `full-page` | `true` | Capture mode. Capture the full scrollable page. |
 | `wait-for-selector` | | Capture mode. CSS selector to wait for before the capture. |
@@ -215,7 +215,7 @@ Each file is named `<host>-<path>-<device>.<extension>`, for example `example.co
 | `png`, `jpeg`, `avif`, `webp`, `tiff`, `gif` | `.png`, `.jpg`, `.avif`, `.webp`, `.tiff`, `.gif` |
 | `pdf`, `video`, `html`, `mhtml` | `.pdf`, `.mp4`, `.html`, `.mhtml` |
 | `markdown`, `text` | `.md`, `.txt` |
-| `metadata`, `elements`, `json`, `audit` | `.metadata.json`, `.elements.json`, `.data.json`, `.audit.json` |
+| `metadata`, `elements`, `json`, `audit`, `accessibility` | `.metadata.json`, `.elements.json`, `.data.json`, `.audit.json`, `.accessibility.json` |
 
 The action runs at most 3 captures at a time. The Pixelhook API also limits how many jobs run at once for your plan, and the SDK retries `QUEUE_FULL` responses.
 

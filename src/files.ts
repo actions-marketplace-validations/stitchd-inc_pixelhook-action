@@ -25,6 +25,7 @@ export const OUTPUTS: Record<CaptureFormat, Output> = {
   elements: { type: "text", key: "elements", ext: "elements.json", json: true },
   json: { type: "text", key: "json", ext: "data.json", json: true },
   audit: { type: "text", key: "audit", ext: "audit.json", json: true },
+  accessibility: { type: "text", key: "accessibility", ext: "accessibility.json", json: true },
 };
 
 const slug = (s: string) =>

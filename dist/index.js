@@ -106295,9 +106295,10 @@ var CAPTURE_FORMATS = [
   "metadata",
   "elements",
   "json",
-  "audit"
+  "audit",
+  "accessibility"
 ];
-var SDK_VERSION4 = "3.2.0";
+var SDK_VERSION4 = "3.3.0";
 var CLIENT_ID = `pixelhook-js/${SDK_VERSION4}`;
 var DEFAULT_BASE_URL = "https://pixelhook.dev";
 var DEFAULT_TIMEOUT_MS = 6e4;
@@ -107062,7 +107063,7 @@ var PixelhookClient = class {
   /**
    * The project's webhook signing secret, used for webhooks sent without their own
    * `webhookSecret`. Needs a project admin's dashboard session token (`sess_...`) as `apiKey`: API
-   * and agent keys get 403 `FORBIDDEN_ADMIN_ACTION`.
+   * keys get 403 `FORBIDDEN_ADMIN_ACTION`.
    */
   getWebhookSigningSecret(projectId) {
     return this.request(
@@ -107283,7 +107284,8 @@ var OUTPUTS = {
   metadata: { type: "text", key: "metadata", ext: "metadata.json", json: true },
   elements: { type: "text", key: "elements", ext: "elements.json", json: true },
   json: { type: "text", key: "json", ext: "data.json", json: true },
-  audit: { type: "text", key: "audit", ext: "audit.json", json: true }
+  audit: { type: "text", key: "audit", ext: "audit.json", json: true },
+  accessibility: { type: "text", key: "accessibility", ext: "accessibility.json", json: true }
 };
 var slug = (s) => s.toLowerCase().replace(/[^a-z0-9._]+/g, "-").replace(/^[-._]+|[-._]+$/g, "").slice(0, 80).replace(/[-._]+$/, "");
 function baseName(url2, suffix) {

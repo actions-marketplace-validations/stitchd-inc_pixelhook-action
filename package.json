@@ -1,6 +1,6 @@
 {
   "name": "pixelhook-action",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "private": true,
   "description": "GitHub Action for Pixelhook: screenshots, PDFs, videos, Capture Flow runs, audits and device comparisons in CI.",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "@actions/artifact": "^6.3.1",
     "@actions/core": "^3.0.1",
     "@actions/github": "^9.1.1",
-    "@pixelhook/sdk": "^3.2.0"
+    "@pixelhook/sdk": "^3.3.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
