@@ -3,7 +3,7 @@ import { PixelhookError } from "@pixelhook/sdk";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { baseName, OUTPUTS, saveCaptureFiles, uniqueName, writeJson } from "./files.js";
-import type { Config, MinScore, ScoreCategory } from "./inputs.js";
+import { type Config, DEFAULT_FORMATS, type MinScore, type ScoreCategory } from "./inputs.js";
 import { type Client, isOk, type Result } from "./types.js";
 
 export const CONCURRENCY = 3;
@@ -53,12 +53,14 @@ function errorId(err: unknown): string | null {
 /** One capture per URL x device profile, 3 at a time, files saved to output-dir. */
 export async function runCaptures(client: Client, cfg: Config): Promise<ModeOutcome> {
   const used = new Set<string>();
+  // With a preset and no device-profiles input, the preset picks the device.
+  const devices: Array<string | undefined> = cfg.deviceProfiles.length ? cfg.deviceProfiles : [undefined];
   const jobs = cfg.urls.flatMap((url) =>
-    cfg.deviceProfiles.map((device) => ({ url, device, base: uniqueName(baseName(url, device), used) })),
+    devices.map((device) => ({ url, device, base: uniqueName(baseName(url, device ?? "preset"), used) })),
   );
   const results: Result[] = jobs.map(({ url, device }) => ({
     url,
-    device,
+    device: device ?? "preset",
     id: null,
     status: "skipped",
     files: [],
@@ -73,18 +75,22 @@ export async function runCaptures(client: Client, cfg: Config): Promise<ModeOutc
     async ({ url, device, base, i }) => {
       const result = results[i];
       const options: CaptureOptions = {
-        fullPage: cfg.fullPage,
+        ...(cfg.fullPage === undefined ? {} : { fullPage: cfg.fullPage }),
         ...(cfg.waitForSelector ? { waitForSelector: cfg.waitForSelector } : {}),
         ...(cfg.preset ? { preset: cfg.preset } : {}),
         ...cfg.captureOptions,
         url,
-        deviceProfile: device,
-        formats: cfg.formats,
+        ...(device ? { deviceProfile: device } : {}),
+        ...(cfg.formats.length ? { formats: cfg.formats } : {}),
       };
       try {
         const record = await client.capture(options, { timeoutMs: cfg.timeoutMs });
         Object.assign(result, { id: record.id, status: record.status, creditsCharged: record.creditsCharged ?? 0 });
-        result.files = await saveCaptureFiles(client, record, cfg.formats, cfg.outputDir, base);
+        // With a preset, the capture's own record says which formats and device the preset chose.
+        const used = record as CaptureRecord & { formats?: CaptureFormat[]; deviceProfile?: string };
+        if (!device && used.deviceProfile) result.device = used.deviceProfile;
+        const formats = cfg.formats.length ? cfg.formats : (used.formats ?? DEFAULT_FORMATS);
+        result.files = await saveCaptureFiles(client, record, formats, cfg.outputDir, base);
       } catch (err) {
         if (result.id) {
           // The capture ran; saving a file failed.
@@ -201,7 +207,12 @@ export async function runAuditMode(client: Client, cfg: Config): Promise<ModeOut
       details: rows.length ? ["### Audit scores", "", "| Score | Value |", "| --- | --- |", ...rows].join("\n") : undefined,
     };
   } catch (err) {
-    return { results: [{ url, device: "-", id: errorId(err), files: [], ...errorFields(err) }], outputs: {}, gateFailures: [] };
+    return {
+      results: [{ url, device: "-", id: errorId(err), files: [], ...errorFields(err) }],
+      outputs: {},
+      // No report means no score: a threshold that was not checked has not been met.
+      gateFailures: cfg.minScore ? ["the audit did not finish, so its scores could not be checked"] : [],
+    };
   }
 }
 

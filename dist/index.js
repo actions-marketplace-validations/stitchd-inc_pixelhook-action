@@ -107111,6 +107111,7 @@ var DEVICE_PROFILES = [
 ];
 var IMAGE_FORMATS = ["png", "jpeg", "avif", "webp", "tiff", "gif"];
 var SCORE_CATEGORIES = ["overall", "performance", "accessibility", "seo", "security"];
+var DEFAULT_FORMATS = ["png"];
 var RESERVED_OPTIONS = ["url", "html", "formats", "deviceProfile", "webhookUrl", "byosUploadUrl"];
 var InputError = class extends Error {
 };
@@ -107118,6 +107119,13 @@ function parseList(value) {
   return [
     ...new Set(
       value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
+    )
+  ];
+}
+function parseUrlList(value) {
+  return [
+    ...new Set(
+      value.split(/\n|,(?=\s*https?:\/\/)/i).map((s) => s.trim().replace(/,+$/, "").trim()).filter(Boolean)
     )
   ];
 }
@@ -107131,7 +107139,9 @@ function parseBool(name, value, fallback) {
 function parseUrl2(name, value) {
   let url2;
   try {
+    if (/\s/.test(value)) throw new Error("whitespace");
     url2 = new URL(value);
+    if (url2.hostname.includes(",")) throw new Error("comma in the host");
   } catch {
     throw new InputError(`Input "${name}" has an invalid URL: "${value}".`);
   }
@@ -107143,6 +107153,13 @@ function parseUrl2(name, value) {
   }
   return url2.href;
 }
+function parseBaseUrl(value) {
+  const url2 = new URL(parseUrl2("base-url", value));
+  if (url2.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url2.hostname)) {
+    throw new InputError(`Input "base-url" must use https: "${value}". The API key would be sent unencrypted.`);
+  }
+  return value;
+}
 function oneOf(name, value, allowed) {
   if (!allowed.includes(value)) {
     throw new InputError(`Input "${name}" has an unknown value "${value}". Use one of: ${allowed.join(", ")}.`);
@@ -107150,7 +107167,7 @@ function oneOf(name, value, allowed) {
   return value;
 }
 function parseFormats(value) {
-  const formats = parseList(value || "png").map((f) => oneOf("formats", f.toLowerCase(), CAPTURE_FORMATS));
+  const formats = parseList(value || DEFAULT_FORMATS.join(",")).map((f) => oneOf("formats", f.toLowerCase(), CAPTURE_FORMATS));
   const images = formats.filter((f) => IMAGE_FORMATS.includes(f));
   if (images.length > 1) {
     throw new InputError(`Input "formats" can have only one image format, got: ${images.join(", ")}.`);
@@ -107208,19 +107225,19 @@ function parseInputs(read, eventUrl) {
   const apiKey = get("api-key");
   if (!apiKey) throw new InputError(`Input "api-key" is required. Pass \${{ secrets.PIXELHOOK_API_KEY }}.`);
   const mode = oneOf("mode", get("mode") || "capture", MODES);
+  const preset = get("preset") || void 0;
+  const isSet = (name) => !preset || get(name) !== "";
   const config = {
     apiKey,
-    baseUrl: get("base-url") || "https://pixelhook.dev",
+    baseUrl: parseBaseUrl(get("base-url") || "https://pixelhook.dev"),
     mode,
     urls: [],
-    formats: parseFormats(get("formats")),
-    deviceProfiles: parseList(get("device-profiles") || "desktop").map(
-      (d) => oneOf("device-profiles", d, DEVICE_PROFILES)
-    ),
-    fullPage: parseBool("full-page", get("full-page"), true),
+    formats: isSet("formats") ? parseFormats(get("formats")) : [],
+    deviceProfiles: isSet("device-profiles") ? parseList(get("device-profiles") || "desktop").map((d) => oneOf("device-profiles", d, DEVICE_PROFILES)) : [],
+    fullPage: isSet("full-page") ? parseBool("full-page", get("full-page"), true) : void 0,
     waitForSelector: get("wait-for-selector") || void 0,
     captureOptions: parseCaptureOptions(get("capture-options")),
-    preset: get("preset") || void 0,
+    preset,
     profiles: [],
     outputDir: get("output-dir") || "pixelhook-captures",
     uploadArtifact: parseBool("upload-artifact", get("upload-artifact"), true),
@@ -107230,12 +107247,11 @@ function parseInputs(read, eventUrl) {
     commentOnPr: parseBool("comment-on-pr", get("comment-on-pr"), false),
     githubToken: get("github-token")
   };
-  parseUrl2("base-url", config.baseUrl);
   if (config.commentOnPr && !config.githubToken) {
     throw new InputError(`Input "comment-on-pr" needs "github-token".`);
   }
   if (mode === "capture") {
-    const urls = parseList(get("urls"));
+    const urls = parseUrlList(get("urls"));
     if (urls.length === 0 && eventUrl) urls.push(eventUrl);
     if (urls.length === 0) {
       throw new InputError(`Input "urls" is required in capture mode (or run on a deployment_status event).`);
@@ -107359,12 +107375,13 @@ function errorId(err) {
 }
 async function runCaptures(client2, cfg) {
   const used = /* @__PURE__ */ new Set();
+  const devices = cfg.deviceProfiles.length ? cfg.deviceProfiles : [void 0];
   const jobs = cfg.urls.flatMap(
-    (url2) => cfg.deviceProfiles.map((device) => ({ url: url2, device, base: uniqueName(baseName(url2, device), used) }))
+    (url2) => devices.map((device) => ({ url: url2, device, base: uniqueName(baseName(url2, device ?? "preset"), used) }))
   );
   const results = jobs.map(({ url: url2, device }) => ({
     url: url2,
-    device,
+    device: device ?? "preset",
     id: null,
     status: "skipped",
     files: [],
@@ -107378,18 +107395,21 @@ async function runCaptures(client2, cfg) {
     async ({ url: url2, device, base, i }) => {
       const result = results[i];
       const options = {
-        fullPage: cfg.fullPage,
+        ...cfg.fullPage === void 0 ? {} : { fullPage: cfg.fullPage },
         ...cfg.waitForSelector ? { waitForSelector: cfg.waitForSelector } : {},
         ...cfg.preset ? { preset: cfg.preset } : {},
         ...cfg.captureOptions,
         url: url2,
-        deviceProfile: device,
-        formats: cfg.formats
+        ...device ? { deviceProfile: device } : {},
+        ...cfg.formats.length ? { formats: cfg.formats } : {}
       };
       try {
         const record = await client2.capture(options, { timeoutMs: cfg.timeoutMs });
         Object.assign(result, { id: record.id, status: record.status, creditsCharged: record.creditsCharged ?? 0 });
-        result.files = await saveCaptureFiles(client2, record, cfg.formats, cfg.outputDir, base);
+        const used2 = record;
+        if (!device && used2.deviceProfile) result.device = used2.deviceProfile;
+        const formats = cfg.formats.length ? cfg.formats : used2.formats ?? DEFAULT_FORMATS;
+        result.files = await saveCaptureFiles(client2, record, formats, cfg.outputDir, base);
       } catch (err) {
         if (result.id) {
           Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: err.message });
@@ -107495,7 +107515,12 @@ async function runAuditMode(client2, cfg) {
       details: rows.length ? ["### Audit scores", "", "| Score | Value |", "| --- | --- |", ...rows].join("\n") : void 0
     };
   } catch (err) {
-    return { results: [{ url: url2, device: "-", id: errorId(err), files: [], ...errorFields(err) }], outputs: {}, gateFailures: [] };
+    return {
+      results: [{ url: url2, device: "-", id: errorId(err), files: [], ...errorFields(err) }],
+      outputs: {},
+      // No report means no score: a threshold that was not checked has not been met.
+      gateFailures: cfg.minScore ? ["the audit did not finish, so its scores could not be checked"] : []
+    };
   }
 }
 var IMAGE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/avif": "avif" };
@@ -107591,7 +107616,15 @@ function commentBody(marker2, mode, results, links, gateFailures = []) {
 }
 async function upsertComment(octokit, target, marker2, body2) {
   const comments = await octokit.paginate(octokit.rest.issues.listComments, { ...target, per_page: 100 });
-  const existing = comments.find((c) => c.body?.includes(marker2));
+  const marked = comments.filter((c) => c.body?.startsWith(marker2));
+  let existing;
+  if (marked.length) {
+    const login = await octokit.rest.users.getAuthenticated().then(
+      (r) => r.data.login,
+      () => void 0
+    );
+    existing = marked.find((c) => login ? c.user?.login === login : c.user?.type === "Bot");
+  }
   if (existing) {
     await octokit.rest.issues.updateComment({ owner: target.owner, repo: target.repo, comment_id: existing.id, body: body2 });
     return "updated";

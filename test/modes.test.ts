@@ -25,6 +25,16 @@ describe("pool", () => {
 });
 
 describe("runCaptures", () => {
+  it("sends only the preset when its settings were not overridden, and saves what it produced", async () => {
+    const dir = tmp();
+    const client = mockClient({
+      capture: async () => ({ ...done("cap_1"), formats: ["jpeg"], deviceProfile: "pixel_8" }),
+    });
+    const { results } = await runCaptures(client, config({ urls: "https://a.dev", preset: "Mobile", "output-dir": dir }));
+    expect(client.capture.mock.calls[0][0]).toEqual({ url: "https://a.dev/", preset: "Mobile" });
+    expect(results[0]).toMatchObject({ device: "pixel_8", files: [path.join(dir, "a.dev-home-preset.jpg")] });
+  });
+
   it("captures every url x device and saves the files", async () => {
     const dir = tmp();
     const cfg = config({
@@ -228,5 +238,24 @@ describe("runCompareMode", () => {
       "a.dev-home-comparison.json",
     ]);
     expect(readFileSync(path.join(dir, "a.dev-home-comparison.json"), "utf8")).not.toContain("imageBase64");
+  });
+});
+
+describe("min-score when the audit fails", () => {
+  const failing = () =>
+    mockClient({
+      audit: async () => {
+        throw new PixelhookError("Service unavailable", 503);
+      },
+    });
+  const audit = { mode: "audit", url: "https://a.dev" };
+
+  it("counts as a missed threshold", async () => {
+    const { gateFailures } = await runAuditMode(failing(), config({ ...audit, "min-score": "80" }));
+    expect(gateFailures).toEqual([expect.stringMatching(/did not finish/)]);
+  });
+
+  it("is only a failed job without a threshold", async () => {
+    expect((await runAuditMode(failing(), config(audit))).gateFailures).toEqual([]);
   });
 });

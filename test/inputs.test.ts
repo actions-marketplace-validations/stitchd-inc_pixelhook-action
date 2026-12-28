@@ -48,6 +48,33 @@ describe("parseInputs", () => {
     expect(cfg.deviceProfiles).toEqual(["desktop", "iphone_15_pro"]);
   });
 
+  it("keeps a comma inside a url and refuses one it can't read", () => {
+    expect(config({ urls: "https://a.dev/?ids=1,2, https://b.dev/c,d,\nhttp://c.dev" }).urls).toEqual([
+      "https://a.dev/?ids=1,2",
+      "https://b.dev/c,d",
+      "http://c.dev/",
+    ]);
+    expect(() => config({ urls: "https://a.dev, b.dev" })).toThrow(/invalid URL/);
+    expect(() => config({ urls: "https://a.dev,b.dev" })).toThrow(/invalid URL/);
+  });
+
+  it("leaves formats, devices and full-page to the preset unless they are set", () => {
+    const urls = "https://a.dev";
+    expect(config({ urls, preset: "p" })).toMatchObject({ formats: [], deviceProfiles: [], fullPage: undefined });
+    expect(config({ urls, preset: "p", formats: "pdf", "device-profiles": "laptop", "full-page": "false" })).toMatchObject({
+      formats: ["pdf"],
+      deviceProfiles: ["laptop"],
+      fullPage: false,
+    });
+    expect(config({ urls })).toMatchObject({ formats: ["png"], deviceProfiles: ["desktop"], fullPage: true });
+  });
+
+  it("only sends the API key over https", () => {
+    const urls = "https://a.dev";
+    expect(() => config({ urls, "base-url": "http://pixelhook.dev" })).toThrow(/must use https/);
+    expect(config({ urls, "base-url": "http://localhost:8080" }).baseUrl).toBe("http://localhost:8080");
+  });
+
   it("rejects non-http urls, credentials and unknown devices", () => {
     expect(() => config({ urls: "ftp://a.dev" })).toThrow(/must use http or https/);
     expect(() => config({ urls: "not a url" })).toThrow(/invalid URL/);

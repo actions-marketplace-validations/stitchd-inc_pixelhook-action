@@ -102,7 +102,10 @@ jobs:
           flow-id: flow_123
           timeout-seconds: 900
           artifact-name: checkout-flow
-      - run: echo "Run ${{ steps.flow.outputs.run-id }} finished with status ${{ steps.flow.outputs.run-status }}"
+      - env:
+          RUN_ID: ${{ steps.flow.outputs.run-id }}
+          RUN_STATUS: ${{ steps.flow.outputs.run-status }}
+        run: echo "Run $RUN_ID finished with status $RUN_STATUS"
 ```
 
 The step fails when the run does not complete. The artifact has the run's files and `flow-run-<run id>.json`.
@@ -123,7 +126,7 @@ The step fails when the run does not complete. The artifact has the run's files 
 - One number, for example `80`: the overall score and each category score must be 80 or more.
 - `category=number` pairs: only the scores that you name must reach their number. The categories are `overall`, `performance`, `accessibility`, `seo` and `security`.
 
-Scores go from 0 to 100. The overall score is the rounded mean of the four category scores, which is how Pixelhook calculates it. If a score that you set is missing from the report, the step fails. If a score is too low, the step always fails, also with `fail-on-error: false`. The scores are in the job summary and in the `audit-scores` output. The full report is saved as `<host>-<path>-audit.json`.
+Scores go from 0 to 100. The overall score is the rounded mean of the four category scores, which is how Pixelhook calculates it. If a score that you set is missing from the report, the step fails. If a score is too low, or the audit does not finish, the step always fails, also with `fail-on-error: false`. The scores are in the job summary and in the `audit-scores` output. The full report is saved as `<host>-<path>-audit.json`.
 
 ### Compare devices
 
@@ -162,26 +165,32 @@ You can use either option alone. For the country list and the full pricing, read
     api-key: ${{ secrets.PIXELHOOK_API_KEY }}
     urls: https://www.example.com/
     upload-artifact: false
-- run: |
-    echo "Credits: ${{ steps.shots.outputs.credits-charged }}"
-    echo '${{ steps.shots.outputs.results }}' | jq -r '.[] | "\(.url) \(.device) \(.status)"'
-    ls "${{ steps.shots.outputs.output-dir }}"
+- env:
+    CREDITS: ${{ steps.shots.outputs.credits-charged }}
+    RESULTS: ${{ steps.shots.outputs.results }}
+    OUTPUT_DIR: ${{ steps.shots.outputs.output-dir }}
+  run: |
+    echo "Credits: $CREDITS"
+    echo "$RESULTS" | jq -r '.[] | "\(.url) \(.device) \(.status)"'
+    ls "$OUTPUT_DIR"
 ```
+
+Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.results }}` in a `run` script: it contains the page URLs, and a URL can contain characters that the shell runs as commands.
 
 ## Inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
 | `api-key` | (required) | Pixelhook API key. Pass `${{ secrets.PIXELHOOK_API_KEY }}`. |
-| `base-url` | `https://pixelhook.dev` | Pixelhook API base URL. |
+| `base-url` | `https://pixelhook.dev` | Pixelhook API base URL. Must use `https`, except on `localhost`. |
 | `mode` | `capture` | `capture`, `flow`, `audit` or `compare`. |
-| `urls` | | Capture mode. Pages to capture, separated by newlines or commas. On `deployment_status`, the deployment URL is used when this is empty. |
-| `formats` | `png` | Capture mode. `png`, `jpeg`, `avif`, `webp`, `tiff`, `gif`, `pdf`, `video`, `html`, `mhtml`, `markdown`, `text`, `metadata`, `elements`, `json`, `audit`, `accessibility` (WCAG 2.2 A and AA problems, 1 extra credit; an API key made before this format existed does not allow it). At most one image format. |
-| `device-profiles` | `desktop` | Capture mode. `desktop`, `desktop_1440p`, `desktop_4k`, `laptop`, `ipad_pro`, `iphone_15_pro`, `pixel_8`. The action makes one capture for each URL and each device. |
-| `full-page` | `true` | Capture mode. Capture the full scrollable page. |
+| `urls` | | Capture mode. Pages to capture, separated by newlines or commas. A comma inside a URL is kept: only a comma before the next `http://` or `https://` separates. On `deployment_status`, the deployment URL is used when this is empty. |
+| `formats` | `png`, or the preset's | Capture mode. `png`, `jpeg`, `avif`, `webp`, `tiff`, `gif`, `pdf`, `video`, `html`, `mhtml`, `markdown`, `text`, `metadata`, `elements`, `json`, `audit`, `accessibility` (WCAG 2.2 A and AA problems, 1 extra credit; an API key made before this format existed does not allow it). At most one image format. |
+| `device-profiles` | `desktop`, or the preset's | Capture mode. `desktop`, `desktop_1440p`, `desktop_4k`, `laptop`, `ipad_pro`, `iphone_15_pro`, `pixel_8`. The action makes one capture for each URL and each device. |
+| `full-page` | `true`, or the preset's | Capture mode. Capture the full scrollable page. |
 | `wait-for-selector` | | Capture mode. CSS selector to wait for before the capture. |
 | `capture-options` | | Capture mode. JSON object of other [capture options](https://pixelhook.dev/docs), added to each request, for example `{"blockAdsAndBanners":true,"failOn5xx":true}`. Its values win over `full-page`, `wait-for-selector` and `preset`. It cannot set `url`, `html`, `formats`, `deviceProfile`, `webhookUrl` or `byosUploadUrl`. |
-| `preset` | | Capture mode. Capture preset id or name. The other inputs win over the preset. |
+| `preset` | | Capture mode. Capture preset id or name. Inputs that you set win over the preset. |
 | `flow-id` | | Flow mode. The Capture Flow to run. |
 | `url` | | Audit and compare modes. The page. On `deployment_status`, the deployment URL is used when this is empty. |
 | `min-score` | | Audit mode. See [Audit gate with min-score](#audit-gate-with-min-score). |
@@ -189,7 +198,7 @@ You can use either option alone. For the country list and the full pricing, read
 | `output-dir` | `pixelhook-captures` | Folder for the files. |
 | `upload-artifact` | `true` | Upload `output-dir` as a workflow artifact. |
 | `artifact-name` | `pixelhook-captures` | Artifact name. In a matrix, give each job its own name. Also identifies the pull request comment, so two jobs with different names post two comments. |
-| `fail-on-error` | `true` | `true`: the step fails when a Pixelhook job fails, and no new captures start after the first failure. `false`: the action reports failures as warnings and runs all captures. |
+| `fail-on-error` | `true` | `true`: the step fails when a Pixelhook job fails, and no new captures start after the first failure. `false`: the action reports failures as warnings and runs all captures. A `min-score` that is not met still fails the step. |
 | `timeout-seconds` | `300` | How long to wait for each capture, flow run, audit or comparison. |
 | `comment-on-pr` | `false` | On `pull_request` events, post or update one comment. Needs `permissions: pull-requests: write`. If the comment cannot be written, the action logs a warning and does not fail. |
 | `github-token` | `${{ github.token }}` | Token for the comment. |

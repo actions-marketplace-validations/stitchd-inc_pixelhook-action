@@ -26,6 +26,7 @@ function deps(context: Partial<GitHubContext>, client = mockClient()) {
   const octokit = {
     paginate: vi.fn(async () => []),
     rest: {
+      users: { getAuthenticated: vi.fn(async () => ({ data: { login: "me" } })) },
       issues: {
         listComments: vi.fn(),
         createComment: vi.fn(async (_params: { issue_number: number; body: string }) => ({})),
