@@ -10,7 +10,7 @@ inputs:
     description: Pixelhook API key. Store it as a repository secret named PIXELHOOK_API_KEY and pass it from the secrets context; never write the key in the workflow.
     required: true
   base-url:
-    description: Pixelhook API base URL.
+    description: Pixelhook API base URL. Must use https.
     required: false
     default: https://pixelhook.dev
   mode:
@@ -20,20 +20,17 @@ inputs:
 
   # capture mode
   urls:
-    description: Pages to capture, separated by newlines or commas. On a deployment_status event, defaults to the deployment URL.
+    description: Pages to capture, separated by newlines or commas (a comma inside a URL is kept). On a deployment_status event, defaults to the deployment URL.
     required: false
   formats:
-    description: "Capture formats, separated by newlines or commas: png, jpeg, avif, webp, tiff, gif, pdf, video, html, mhtml, markdown, text, metadata, elements, json, audit, accessibility. At most one image format."
+    description: "Capture formats, separated by newlines or commas: png, jpeg, avif, webp, tiff, gif, pdf, video, html, mhtml, markdown, text, metadata, elements, json, audit, accessibility. At most one image format. Default: png, or the preset's formats."
     required: false
-    default: png
   device-profiles:
-    description: "Device profiles, separated by newlines or commas: desktop, desktop_1440p, desktop_4k, laptop, ipad_pro, iphone_15_pro, pixel_8. One capture per URL and device."
+    description: "Device profiles, separated by newlines or commas: desktop, desktop_1440p, desktop_4k, laptop, ipad_pro, iphone_15_pro, pixel_8. One capture per URL and device. Default: desktop, or the preset's device."
     required: false
-    default: desktop
   full-page:
-    description: Capture the full scrollable page.
+    description: "Capture the full scrollable page. Default: true, or the preset's setting."
     required: false
-    default: "true"
   wait-for-selector:
     description: CSS selector to wait for before capturing.
     required: false
@@ -41,7 +38,7 @@ inputs:
     description: JSON object of more Pixelhook capture options, merged into every capture request (for example `{"blockAdsAndBanners":true,"waitMs":500}`).
     required: false
   preset:
-    description: Capture preset id or name. Inputs and capture-options win over the preset.
+    description: Capture preset id or name. Inputs that you set and capture-options win over the preset.
     required: false
 
   # flow mode

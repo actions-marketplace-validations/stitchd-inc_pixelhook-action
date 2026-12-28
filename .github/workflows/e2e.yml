@@ -195,7 +195,8 @@ jobs:
               || { echo "::error::Score $key is missing or out of range"; exit 1; }
           done
 
-      # A threshold no page can reach must fail the step (a second audit).
+      # A threshold the page does not reach must fail the step (a second audit). The scores output shows
+      # that the audit ran: an input error would fail the step too, without testing the gate.
       - id: gate
         continue-on-error: true
         uses: ./
@@ -203,14 +204,21 @@ jobs:
           api-key: ${{ secrets.PIXELHOOK_API_KEY }}
           mode: audit
           url: ${{ env.TEST_URL }}
-          min-score: "101"
+          min-score: "100"
           upload-artifact: "false"
 
       - name: Check that the score gate failed the step
-        if: steps.gate.outcome != 'failure'
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+          SCORES: ${{ steps.gate.outputs.audit-scores }}
         run: |
-          echo "::error::min-score 101 should have failed the step (outcome: ${{ steps.gate.outcome }})"
-          exit 1
+          set -euo pipefail
+          echo "$SCORES" | jq -e 'length > 0' > /dev/null || { echo "::error::The gate step ran no audit"; exit 1; }
+          if echo "$SCORES" | jq -e 'all(.[]; . >= 100)' > /dev/null; then
+            echo "::warning::Every score is 100, so the gate could not be tested. Use another page."
+            exit 0
+          fi
+          [ "$OUTCOME" = failure ] || { echo "::error::min-score 100 should have failed the step (outcome: $OUTCOME)"; exit 1; }
 
   compare:
     name: Compare devices

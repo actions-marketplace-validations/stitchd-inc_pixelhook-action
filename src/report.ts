@@ -90,8 +90,12 @@ export function commentBody(marker: string, mode: string, results: Result[], lin
 
 /** The parts of an Octokit client the comment upsert uses. */
 export interface CommentApi {
-  paginate: (route: any, params: any) => Promise<Array<{ id: number; body?: string | null }>>;
+  paginate: (
+    route: any,
+    params: any,
+  ) => Promise<Array<{ id: number; body?: string | null; user?: { login?: string; type?: string } | null }>>;
   rest: {
+    users: { getAuthenticated: () => Promise<{ data: { login: string } }> };
     issues: {
       listComments: unknown;
       createComment: (params: any) => Promise<unknown>;
@@ -100,7 +104,10 @@ export interface CommentApi {
   };
 }
 
-/** Updates the comment that carries `marker`, or creates one. */
+/**
+ * Updates the token owner's comment that carries `marker`, or creates one. Anyone can paste the marker
+ * in a comment, and `pull-requests: write` lets the action edit that too, so the author is checked.
+ */
 export async function upsertComment(
   octokit: CommentApi,
   target: { owner: string; repo: string; issue_number: number },
@@ -108,7 +115,16 @@ export async function upsertComment(
   body: string,
 ): Promise<"created" | "updated"> {
   const comments = await octokit.paginate(octokit.rest.issues.listComments, { ...target, per_page: 100 });
-  const existing = comments.find((c) => c.body?.includes(marker));
+  const marked = comments.filter((c) => c.body?.startsWith(marker));
+  let existing: (typeof marked)[number] | undefined;
+  if (marked.length) {
+    // A GitHub App token (GITHUB_TOKEN is one) can't ask who it is; its comments are by a bot.
+    const login = await octokit.rest.users.getAuthenticated().then(
+      (r) => r.data.login,
+      () => undefined,
+    );
+    existing = marked.find((c) => (login ? c.user?.login === login : c.user?.type === "Bot"));
+  }
   if (existing) {
     await octokit.rest.issues.updateComment({ owner: target.owner, repo: target.repo, comment_id: existing.id, body });
     return "updated";

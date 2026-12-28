@@ -33,11 +33,22 @@ describe("report", () => {
 
 describe("upsertComment", () => {
   const target = { owner: "o", repo: "r", issue_number: 12 };
-  const octokit = (comments: Array<{ id: number; body?: string | null }>) => {
+  const bot = { login: "github-actions[bot]", type: "Bot" };
+  type Comment = { id: number; body?: string | null; user?: { login: string; type: string } };
+  /** `login` is the token owner; a GitHub App token such as GITHUB_TOKEN gets a 403 for it. */
+  const octokit = (comments: Comment[], login?: string) => {
     const listComments = vi.fn();
     return {
       paginate: vi.fn(async () => comments),
-      rest: { issues: { listComments, createComment: vi.fn(async () => ({})), updateComment: vi.fn(async () => ({})) } },
+      rest: {
+        users: {
+          getAuthenticated: vi.fn(async () => {
+            if (!login) throw new Error("Resource not accessible by integration");
+            return { data: { login } };
+          }),
+        },
+        issues: { listComments, createComment: vi.fn(async () => ({})), updateComment: vi.fn(async () => ({})) },
+      },
     };
   };
 
@@ -50,9 +61,19 @@ describe("upsertComment", () => {
   });
 
   it("updates the comment that has the marker", async () => {
-    const api = octokit([{ id: 1, body: "LGTM" }, { id: 5, body: "<!-- m -->\nold" }]);
+    const api = octokit([{ id: 1, body: "LGTM" }, { id: 5, body: "<!-- m -->\nold", user: bot }]);
     expect(await upsertComment(api, target, "<!-- m -->", "new")).toBe("updated");
     expect(api.rest.issues.updateComment).toHaveBeenCalledWith({ owner: "o", repo: "r", comment_id: 5, body: "new" });
     expect(api.rest.issues.createComment).not.toHaveBeenCalled();
+  });
+
+  it("leaves someone else's comment with the marker alone", async () => {
+    const theirs = { id: 3, body: "<!-- m -->\nmine", user: { login: "someone", type: "User" } };
+    const quoted = { id: 4, body: "> <!-- m -->", user: bot };
+    const withBotToken = octokit([theirs, quoted]);
+    expect(await upsertComment(withBotToken, target, "<!-- m -->", "new")).toBe("created");
+    const withUserToken = octokit([theirs, { id: 6, body: "<!-- m -->", user: { login: "me", type: "User" } }], "me");
+    expect(await upsertComment(withUserToken, target, "<!-- m -->", "new")).toBe("updated");
+    expect(withUserToken.rest.issues.updateComment.mock.calls).toMatchObject([[{ comment_id: 6 }]]);
   });
 });

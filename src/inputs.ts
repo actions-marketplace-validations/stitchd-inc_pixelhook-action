@@ -18,6 +18,8 @@ export const IMAGE_FORMATS: readonly CaptureFormat[] = ["png", "jpeg", "avif", "
 export const SCORE_CATEGORIES = ["overall", "performance", "accessibility", "seo", "security"] as const;
 export type ScoreCategory = (typeof SCORE_CATEGORIES)[number];
 
+export const DEFAULT_FORMATS: readonly CaptureFormat[] = ["png"];
+
 /** `all`: one threshold for the overall score and every category the report has. */
 export type MinScore = { all: number } | { categories: Partial<Record<ScoreCategory, number>> };
 
@@ -29,9 +31,10 @@ export interface Config {
   baseUrl: string;
   mode: Mode;
   urls: string[];
+  /** Empty (and `fullPage` undefined) when a preset is used and the input was not set: the preset decides. */
   formats: CaptureFormat[];
   deviceProfiles: string[];
-  fullPage: boolean;
+  fullPage?: boolean;
   waitForSelector?: string;
   captureOptions: Record<string, unknown>;
   preset?: string;
@@ -63,6 +66,21 @@ export function parseList(value: string): string[] {
   ];
 }
 
+/**
+ * One URL per line, or several separated by commas. A comma only separates when another
+ * http(s) URL follows it, because commas are allowed in URLs (`/compare?ids=1,2`).
+ */
+export function parseUrlList(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/\n|,(?=\s*https?:\/\/)/i)
+        .map((s) => s.trim().replace(/,+$/, "").trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
 export function parseBool(name: string, value: string, fallback: boolean): boolean {
   const v = value.trim().toLowerCase();
   if (v === "") return fallback;
@@ -74,7 +92,10 @@ export function parseBool(name: string, value: string, fallback: boolean): boole
 export function parseUrl(name: string, value: string): string {
   let url: URL;
   try {
+    // Without this, "https://a.dev, b.dev" would be read as one URL.
+    if (/\s/.test(value)) throw new Error("whitespace");
     url = new URL(value);
+    if (url.hostname.includes(",")) throw new Error("comma in the host");
   } catch {
     throw new InputError(`Input "${name}" has an invalid URL: "${value}".`);
   }
@@ -87,6 +108,15 @@ export function parseUrl(name: string, value: string): string {
   return url.href;
 }
 
+/** The API key is sent to this address, so it must be encrypted (except on this machine). */
+export function parseBaseUrl(value: string): string {
+  const url = new URL(parseUrl("base-url", value));
+  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new InputError(`Input "base-url" must use https: "${value}". The API key would be sent unencrypted.`);
+  }
+  return value;
+}
+
 function oneOf<T extends string>(name: string, value: string, allowed: readonly T[]): T {
   if (!(allowed as readonly string[]).includes(value)) {
     throw new InputError(`Input "${name}" has an unknown value "${value}". Use one of: ${allowed.join(", ")}.`);
@@ -95,7 +125,7 @@ function oneOf<T extends string>(name: string, value: string, allowed: readonly 
 }
 
 export function parseFormats(value: string): CaptureFormat[] {
-  const formats = parseList(value || "png").map((f) => oneOf("formats", f.toLowerCase(), CAPTURE_FORMATS));
+  const formats = parseList(value || DEFAULT_FORMATS.join(",")).map((f) => oneOf("formats", f.toLowerCase(), CAPTURE_FORMATS));
   const images = formats.filter((f) => IMAGE_FORMATS.includes(f));
   if (images.length > 1) {
     throw new InputError(`Input "formats" can have only one image format, got: ${images.join(", ")}.`);
@@ -163,20 +193,23 @@ export function parseInputs(read: InputReader, eventUrl?: string): Config {
   const apiKey = get("api-key");
   if (!apiKey) throw new InputError(`Input "api-key" is required. Pass \${{ secrets.PIXELHOOK_API_KEY }}.`);
   const mode = oneOf("mode", get("mode") || "capture", MODES);
+  const preset = get("preset") || undefined;
+  // An input that was not set gets its default, unless there is a preset: that must not be overridden.
+  const isSet = (name: string) => !preset || get(name) !== "";
 
   const config: Config = {
     apiKey,
-    baseUrl: get("base-url") || "https://pixelhook.dev",
+    baseUrl: parseBaseUrl(get("base-url") || "https://pixelhook.dev"),
     mode,
     urls: [],
-    formats: parseFormats(get("formats")),
-    deviceProfiles: parseList(get("device-profiles") || "desktop").map((d) =>
-      oneOf("device-profiles", d, DEVICE_PROFILES),
-    ),
-    fullPage: parseBool("full-page", get("full-page"), true),
+    formats: isSet("formats") ? parseFormats(get("formats")) : [],
+    deviceProfiles: isSet("device-profiles")
+      ? parseList(get("device-profiles") || "desktop").map((d) => oneOf("device-profiles", d, DEVICE_PROFILES))
+      : [],
+    fullPage: isSet("full-page") ? parseBool("full-page", get("full-page"), true) : undefined,
     waitForSelector: get("wait-for-selector") || undefined,
     captureOptions: parseCaptureOptions(get("capture-options")),
-    preset: get("preset") || undefined,
+    preset,
     profiles: [],
     outputDir: get("output-dir") || "pixelhook-captures",
     uploadArtifact: parseBool("upload-artifact", get("upload-artifact"), true),
@@ -186,13 +219,12 @@ export function parseInputs(read: InputReader, eventUrl?: string): Config {
     commentOnPr: parseBool("comment-on-pr", get("comment-on-pr"), false),
     githubToken: get("github-token"),
   };
-  parseUrl("base-url", config.baseUrl);
   if (config.commentOnPr && !config.githubToken) {
     throw new InputError(`Input "comment-on-pr" needs "github-token".`);
   }
 
   if (mode === "capture") {
-    const urls = parseList(get("urls"));
+    const urls = parseUrlList(get("urls"));
     if (urls.length === 0 && eventUrl) urls.push(eventUrl);
     if (urls.length === 0) {
       throw new InputError(`Input "urls" is required in capture mode (or run on a deployment_status event).`);
