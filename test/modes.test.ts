@@ -3,6 +3,7 @@ import path from "node:path";
 import { PixelhookError } from "@pixelhook/sdk";
 import { describe, expect, it } from "vitest";
 import { checkScores, pool, runAuditMode, runCaptures, runCompareMode, runFlowMode, withOverall } from "../src/modes.js";
+import { isOk } from "../src/types.js";
 import { config, mockClient, tmp } from "./helpers.js";
 
 const done = (id: string, credits = 1) => ({ id, status: "completed", creditsCharged: credits });
@@ -204,6 +205,48 @@ describe("runFlowMode", () => {
 });
 
 describe("runCompareMode", () => {
+  const shot = (profile: string, extra: object = {}) => ({
+    profile,
+    status: "completed",
+    viewport: { width: 1280, height: 800 },
+    imageBase64: Buffer.from(profile).toString("base64"),
+    imageMime: "image/png",
+    contentParityPct: 100,
+    latencyDeltaMs: 0,
+    ...extra,
+  });
+  const lost = (profile: string, extra: object = {}) =>
+    shot(profile, { status: "failed", errorCode: "NAVIGATION_FAILED", imageBase64: null, imageMime: null, ...extra });
+  const compare = (results: object[]) => async () => ({ id: "cmp_1", status: "completed", creditsCharged: 1, summary: {}, results });
+
+  it("fails when a device failed, although the comparison itself completed", async () => {
+    const dir = tmp();
+    const client = mockClient({ compare: compare([shot("desktop"), lost("pixel_8")]) });
+    const cfg = config({ mode: "compare", url: "https://a.dev", profiles: "desktop,pixel_8", "output-dir": dir });
+    const { results } = await runCompareMode(client, cfg);
+    expect(results[0]).toMatchObject({
+      id: "cmp_1",
+      status: "failed",
+      errorCode: "NAVIGATION_FAILED",
+      errorMessage: "1 of 2 devices failed: pixel_8 (NAVIGATION_FAILED).",
+      creditsCharged: 1,
+    });
+    expect(isOk(results[0])).toBe(false);
+    // The device that worked keeps its image.
+    expect(results[0].files).toContain(path.join(dir, "a.dev-home-desktop.png"));
+  });
+
+  it("fails when every device failed, also without an error code", async () => {
+    const client = mockClient({ compare: compare([lost("desktop"), lost("pixel_8", { errorCode: undefined })]) });
+    const cfg = config({ mode: "compare", url: "https://a.dev", profiles: "desktop,pixel_8", "output-dir": tmp() });
+    const { results } = await runCompareMode(client, cfg);
+    expect(results[0]).toMatchObject({
+      status: "failed",
+      errorCode: "NAVIGATION_FAILED",
+      errorMessage: "2 of 2 devices failed: desktop (NAVIGATION_FAILED), pixel_8 (failed).",
+    });
+  });
+
   it("writes one image per profile and a JSON summary without base64", async () => {
     const dir = tmp();
     const run = (profile: string) => ({

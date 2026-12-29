@@ -107625,10 +107625,18 @@ async function runCompareMode(client2, cfg) {
     const rows = cmp.results.map(
       (r) => `| ${r.profile} | ${r.status} | ${r.viewport?.width}x${r.viewport?.height} | ${r.contentParityPct}% | ${r.latencyDeltaMs} ms |`
     );
+    const failed = cmp.results.filter((r) => r.status !== "completed");
+    const result = { url: url2, device, id: cmp.id, status: cmp.status ?? "completed", files, creditsCharged: cmp.creditsCharged ?? 0, errorCode: null };
+    if (failed.length) {
+      const names = failed.map((r) => `${r.profile} (${r.errorCode ?? r.status})`).join(", ");
+      Object.assign(result, {
+        status: "failed",
+        errorCode: failed.find((r) => r.errorCode)?.errorCode ?? "CAPTURE_FAILED",
+        errorMessage: `${failed.length} of ${cmp.results.length} devices failed: ${names}.`
+      });
+    }
     return {
-      results: [
-        { url: url2, device, id: cmp.id, status: cmp.status ?? "completed", files, creditsCharged: cmp.creditsCharged ?? 0, errorCode: null }
-      ],
+      results: [result],
       outputs: {},
       gateFailures: [],
       details: ["### Comparison", "", "| Profile | Status | Viewport | Content parity | Latency delta |", "| --- | --- | --- | --- | --- |", ...rows].join("\n")
