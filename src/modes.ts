@@ -1,4 +1,4 @@
-import type { CaptureFormat, CaptureOptions, CaptureRecord } from "@pixelhook/sdk";
+import type { CaptureFormat, CaptureOptions, CaptureRecord, ComparisonRun } from "@pixelhook/sdk";
 import { PixelhookError } from "@pixelhook/sdk";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -236,10 +236,19 @@ export async function runCompareMode(client: Client, cfg: Config): Promise<ModeO
     const rows = cmp.results.map(
       (r) => `| ${r.profile} | ${r.status} | ${r.viewport?.width}x${r.viewport?.height} | ${r.contentParityPct}% | ${r.latencyDeltaMs} ms |`,
     );
+    // A comparison completes even when devices fail: each device has its own status.
+    const failed = (cmp.results as Array<ComparisonRun & { errorCode?: string | null }>).filter((r) => r.status !== "completed");
+    const result: Result = { url, device, id: cmp.id, status: cmp.status ?? "completed", files, creditsCharged: cmp.creditsCharged ?? 0, errorCode: null };
+    if (failed.length) {
+      const names = failed.map((r) => `${r.profile} (${r.errorCode ?? r.status})`).join(", ");
+      Object.assign(result, {
+        status: "failed",
+        errorCode: failed.find((r) => r.errorCode)?.errorCode ?? "CAPTURE_FAILED",
+        errorMessage: `${failed.length} of ${cmp.results.length} devices failed: ${names}.`,
+      });
+    }
     return {
-      results: [
-        { url, device, id: cmp.id, status: cmp.status ?? "completed", files, creditsCharged: cmp.creditsCharged ?? 0, errorCode: null },
-      ],
+      results: [result],
       outputs: {},
       gateFailures: [],
       details: ["### Comparison", "", "| Profile | Status | Viewport | Content parity | Latency delta |", "| --- | --- | --- | --- | --- |", ...rows].join("\n"),

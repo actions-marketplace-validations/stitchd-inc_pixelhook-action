@@ -139,7 +139,7 @@ Scores go from 0 to 100. The overall score is the rounded mean of the four categ
     profiles: desktop, ipad_pro, iphone_15_pro
 ```
 
-The action saves one image for each device and `<host>-<path>-comparison.json` (the comparison without the images). The job summary shows the content parity and the latency difference for each device.
+The action saves one image for each device and `<host>-<path>-comparison.json` (the comparison without the images). The job summary shows the content parity and the latency difference for each device. If a device fails, the step fails, and the files of the other devices are still saved.
 
 ### Bot-protected pages and other countries
 
