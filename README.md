@@ -189,7 +189,7 @@ Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.
 | `device-profiles` | `desktop`, or the preset's | Capture mode. `desktop`, `desktop_1440p`, `desktop_4k`, `laptop`, `ipad_pro`, `iphone_15_pro`, `pixel_8`. The action makes one capture for each URL and each device. |
 | `full-page` | `true`, or the preset's | Capture mode. Capture the full scrollable page. |
 | `wait-for-selector` | | Capture mode. CSS selector to wait for before the capture. |
-| `capture-options` | | Capture mode. JSON object of other [capture options](https://pixelhook.dev/docs), added to each request, for example `{"blockAdsAndBanners":true,"failOn5xx":true}`. Its values win over `full-page`, `wait-for-selector` and `preset`. It cannot set `url`, `html`, `formats`, `deviceProfile`, `webhookUrl` or `byosUploadUrl`. |
+| `capture-options` | | Capture mode. JSON object of other [capture options](https://pixelhook.dev/docs), added to each request, for example `{"blockAdsAndBanners":true,"failOn5xx":true}`. To redact text with your own pattern, use `{"redaction":{"customRegex":"ORD-[0-9]{6}","failOnError":true}}`: with `failOnError`, a capture fails with `REDACTION_FAILED`, free of charge, when the pattern cannot be applied. Its values win over `full-page`, `wait-for-selector` and `preset`. It cannot set `url`, `html`, `formats`, `deviceProfile`, `webhookUrl` or `byosUploadUrl`. |
 | `preset` | | Capture mode. Capture preset id or name. Inputs that you set win over the preset. |
 | `flow-id` | | Flow mode. The Capture Flow to run. |
 | `url` | | Audit and compare modes. The page. On `deployment_status`, the deployment URL is used when this is empty. |
