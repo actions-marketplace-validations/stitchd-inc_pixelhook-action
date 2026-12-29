@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PixelhookError } from "@pixelhook/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Deps, type GitHubContext, run } from "../src/run.js";
+import { defaultClient, type Deps, type GitHubContext, run } from "../src/run.js";
 import { mockClient, tmp } from "./helpers.js";
 
 let dir: string;
@@ -135,6 +135,18 @@ describe("run", () => {
     await run(deps({}, client));
     expect(process.exitCode).not.toBe(1);
     expect(JSON.parse(outputs().results)[0]).toMatchObject({ status: "error", errorCode: "INSUFFICIENT_CREDITS" });
+  });
+
+  it("does not print a malformed api key in the error", async () => {
+    // The real client: base-url is a closed local port, so nothing is sent.
+    setInputs({ "api-key": "phk_part1\nphk_part2", urls: "https://a.dev", "base-url": "http://127.0.0.1:1", "output-dir": dir });
+    const writes: string[] = [];
+    vi.mocked(process.stdout.write).mockImplementation((s) => (writes.push(String(s)), true));
+    await run({ ...deps({}), createClient: defaultClient });
+    expect(process.exitCode).toBe(1);
+    const errors = writes.filter((w) => w.startsWith("::error"));
+    expect(errors.join("")).toContain("apiKey contains");
+    expect(errors.join("")).not.toContain("phk_part");
   });
 
   it("fails an audit below min-score even with fail-on-error: false", async () => {
