@@ -261,7 +261,7 @@ The code is in `src/`: `inputs.ts` reads and checks the inputs, `modes.ts` runs 
 
 Users refer to the action by a tag, for example `@v1`. Each release has an exact tag (`v1.0.0`) and a major tag (`v1`) that moves to the newest `v1.x.y` release.
 
-1. Update `version` in `package.json`, run `npm run build`, and commit the source and `dist/`. Merge to `main`.
+1. Add a section with the release date to `CHANGELOG.md`. Update `version` in `package.json`, run `npm run build`, and commit the source and `dist/`. Merge to `main`.
 2. Run **Actions > Release > Run workflow** on `main`.
 
 The Release workflow (`.github/workflows/release.yml`) runs the typecheck, the tests and `npm run check-dist`. Then it creates the exact tag (for example `v1.0.2`) on that commit, moves the major tag (`v1`) to it, and makes a GitHub release with notes generated from the merged pull requests. It stops before it changes anything if the version is not newer than the newest release of that major version, or if the major tag is on a commit that is not in the history of `main`. If a run fails after it made the tag, run it again: it keeps what it made and makes what is missing. Tick **draft** to make a draft release that you publish by hand.
