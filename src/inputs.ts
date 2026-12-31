@@ -1,6 +1,6 @@
 import { CAPTURE_FORMATS, type CaptureFormat } from "@pixelhook/sdk";
 
-export const MODES = ["capture", "flow", "audit", "compare"] as const;
+export const MODES = ["capture", "flow"] as const;
 export type Mode = (typeof MODES)[number];
 
 export const DEVICE_PROFILES = [
@@ -15,13 +15,7 @@ export const DEVICE_PROFILES = [
 
 export const IMAGE_FORMATS: readonly CaptureFormat[] = ["png", "jpeg", "avif", "webp", "tiff", "gif"];
 
-export const SCORE_CATEGORIES = ["overall", "performance", "accessibility", "seo", "security"] as const;
-export type ScoreCategory = (typeof SCORE_CATEGORIES)[number];
-
 export const DEFAULT_FORMATS: readonly CaptureFormat[] = ["png"];
-
-/** `all`: one threshold for the overall score and every category the report has. */
-export type MinScore = { all: number } | { categories: Partial<Record<ScoreCategory, number>> };
 
 /** Capture options that the action sets itself, from its own inputs. */
 const RESERVED_OPTIONS = ["url", "html", "formats", "deviceProfile", "webhookUrl", "byosUploadUrl"];
@@ -39,9 +33,6 @@ export interface Config {
   captureOptions: Record<string, unknown>;
   preset?: string;
   flowId?: string;
-  url?: string;
-  minScore?: MinScore;
-  profiles: string[];
   outputDir: string;
   uploadArtifact: boolean;
   artifactName: string;
@@ -153,30 +144,6 @@ export function parseCaptureOptions(value: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-function parseScore(name: string, value: string): number {
-  const n = Number(value);
-  if (value.trim() === "" || !Number.isFinite(n) || n < 0 || n > 100) {
-    throw new InputError(`Input "${name}" must be a number from 0 to 100, got "${value}".`);
-  }
-  return n;
-}
-
-/** `80` (every score) or `overall=80, accessibility=90` (only those scores). */
-export function parseMinScore(value: string): MinScore | undefined {
-  const entries = parseList(value);
-  if (entries.length === 0) return undefined;
-  if (entries.length === 1 && !entries[0].includes("=")) return { all: parseScore("min-score", entries[0]) };
-  const categories: Partial<Record<ScoreCategory, number>> = {};
-  for (const entry of entries) {
-    const [key, score, extra] = entry.split("=").map((s) => s.trim());
-    if (score === undefined || extra !== undefined) {
-      throw new InputError(`Input "min-score" must be a number or category=number pairs, got "${entry}".`);
-    }
-    categories[oneOf("min-score", key.toLowerCase(), SCORE_CATEGORIES)] = parseScore("min-score", score);
-  }
-  return { categories };
-}
-
 function parsePositiveInt(name: string, value: string, fallback: number): number {
   if (!value.trim()) return fallback;
   const n = Number(value);
@@ -210,7 +177,6 @@ export function parseInputs(read: InputReader, eventUrl?: string): Config {
     waitForSelector: get("wait-for-selector") || undefined,
     captureOptions: parseCaptureOptions(get("capture-options")),
     preset,
-    profiles: [],
     outputDir: get("output-dir") || "pixelhook-captures",
     uploadArtifact: parseBool("upload-artifact", get("upload-artifact"), true),
     artifactName: get("artifact-name") || "pixelhook-captures",
@@ -230,22 +196,9 @@ export function parseInputs(read: InputReader, eventUrl?: string): Config {
       throw new InputError(`Input "urls" is required in capture mode (or run on a deployment_status event).`);
     }
     config.urls = urls.map((u) => parseUrl("urls", u));
-  } else if (mode === "flow") {
+  } else {
     config.flowId = get("flow-id");
     if (!config.flowId) throw new InputError(`Input "flow-id" is required in flow mode.`);
-  } else {
-    const url = get("url") || eventUrl;
-    if (!url) throw new InputError(`Input "url" is required in ${mode} mode (or run on a deployment_status event).`);
-    config.url = parseUrl("url", url);
-    if (mode === "audit") config.minScore = parseMinScore(get("min-score"));
-    if (mode === "compare") {
-      config.profiles = parseList(get("profiles") || "desktop,iphone_15_pro").map((p) =>
-        oneOf("profiles", p, DEVICE_PROFILES),
-      );
-      if (config.profiles.length < 2 || config.profiles.length > 4) {
-        throw new InputError(`Input "profiles" needs 2 to 4 device profiles.`);
-      }
-    }
   }
   return config;
 }

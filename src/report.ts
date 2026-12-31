@@ -52,8 +52,6 @@ export function summaryMarkdown(
   mode: string,
   results: Result[],
   links: ReportLinks,
-  details?: string,
-  gateFailures: string[] = [],
 ): string {
   const ok = results.filter(isOk).length;
   return [
@@ -63,8 +61,6 @@ export function summaryMarkdown(
     "",
     resultsTable(results),
     ...errorLines(results),
-    ...(gateFailures.length ? ["", "**Thresholds not met**", "", ...gateFailures.map((f) => `- ${cell(f)}`)] : []),
-    ...(details ? ["", details] : []),
     ...(linkLines(links).length ? ["", ...linkLines(links)] : []),
     "",
   ].join("\n");
@@ -73,7 +69,7 @@ export function summaryMarkdown(
 /** Hidden marker that identifies the action's comment. One comment per artifact name. */
 export const commentMarker = (artifactName: string) => `<!-- pixelhook-github-action:${cell(artifactName, 100)} -->`;
 
-export function commentBody(marker: string, mode: string, results: Result[], links: ReportLinks, gateFailures: string[] = []): string {
+export function commentBody(marker: string, mode: string, results: Result[], links: ReportLinks): string {
   const ok = results.filter(isOk).length;
   return [
     marker,
@@ -82,7 +78,6 @@ export function commentBody(marker: string, mode: string, results: Result[], lin
     resultsTable(results, false),
     "",
     `Credits charged: ${totalCredits(results)}`,
-    ...(gateFailures.length ? ["", ...gateFailures.map((f) => `- Failed: ${cell(f)}`)] : []),
     ...(linkLines(links).length ? ["", ...linkLines(links)] : []),
     "",
   ].join("\n");
