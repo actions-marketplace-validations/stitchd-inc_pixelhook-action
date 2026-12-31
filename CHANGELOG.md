@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 (2026-12-31)
+
+Breaking:
+
+- Removed the `audit` and `compare` modes, because Pixelhook's API no longer has them, and with them the
+  inputs `url`, `min-score` and `profiles` and the output `audit-scores`.
+- To audit a page, use capture mode with `formats: audit` (1 extra credit). The report is saved as
+  `.audit.json`. There is no score gate anymore: check the file in your own step.
+- To see a page on several devices, use capture mode with `device-profiles`.
+
 ## 1.2.1 (2026-12-29)
 
 - Compare mode: the step fails when a device failed. It passed before, even for a page that was down.

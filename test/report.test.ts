@@ -23,10 +23,9 @@ describe("report", () => {
   });
 
   it("renders a comment with the marker and no images", () => {
-    const body = commentBody(commentMarker("shots"), "capture", results, links, ["seo score 50 is below 80"]);
+    const body = commentBody(commentMarker("shots"), "capture", results, links);
     expect(body.startsWith("<!-- pixelhook-github-action:shots -->\n")).toBe(true);
     expect(body).toContain("| Page | Device | Status | Credits |");
-    expect(body).toContain("- Failed: seo score 50 is below 80");
     expect(body).not.toMatch(/base64|<img/);
   });
 });

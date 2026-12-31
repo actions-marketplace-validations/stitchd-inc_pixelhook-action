@@ -1,21 +1,15 @@
-import type { CaptureFormat, CaptureOptions, CaptureRecord, ComparisonRun } from "@pixelhook/sdk";
+import type { CaptureFormat, CaptureOptions, CaptureRecord } from "@pixelhook/sdk";
 import { PixelhookError } from "@pixelhook/sdk";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { baseName, OUTPUTS, saveCaptureFiles, uniqueName, writeJson } from "./files.js";
-import { type Config, DEFAULT_FORMATS, type MinScore, type ScoreCategory } from "./inputs.js";
+import { type Config, DEFAULT_FORMATS } from "./inputs.js";
 import { type Client, isOk, type Result } from "./types.js";
 
 export const CONCURRENCY = 3;
 
 export interface ModeOutcome {
   results: Result[];
-  /** Extra step outputs (run-id, run-status, audit-scores). */
+  /** Extra step outputs (run-id, run-status). */
   outputs: Record<string, string>;
-  /** Threshold failures (min-score). They fail the step even with fail-on-error: false. */
-  gateFailures: string[];
-  /** Markdown added to the job summary under the results table. */
-  details?: string;
 }
 
 /** Runs `fn` over `items`, at most `limit` at a time. Stops starting new items once `stop()` is true. */
@@ -103,7 +97,7 @@ export async function runCaptures(client: Client, cfg: Config): Promise<ModeOutc
     },
     () => failed && cfg.failOnError,
   );
-  return { results, outputs: {}, gateFailures: [] };
+  return { results, outputs: {} };
 }
 
 const TEXT_FORMATS = new Set(Object.entries(OUTPUTS).filter(([, o]) => o.type === "text").map(([f]) => f));
@@ -118,7 +112,6 @@ export async function runFlowMode(client: Client, cfg: Config): Promise<ModeOutc
     return {
       results: [{ url: `flow:${flowId}`, device: "-", id: errorId(err), files: [], ...errorFields(err) }],
       outputs: { "run-status": "error" },
-      gateFailures: [],
     };
   }
   const { run, captures } = response;
@@ -164,96 +157,5 @@ export async function runFlowMode(client: Client, cfg: Config): Promise<ModeOutc
     errorCode: run.status === "completed" ? null : "FLOW_RUN_FAILED",
     errorMessage: run.errorMessage ?? undefined,
   });
-  return { results, outputs: { "run-id": String(run.id), "run-status": String(run.status) }, gateFailures: [] };
-}
-
-/** The overall score is the rounded mean of the four category scores, as Pixelhook computes it. */
-export function withOverall(scores: Record<string, number>): Record<string, number> {
-  if (typeof scores.overall === "number") return scores;
-  const parts = ["performance", "accessibility", "seo", "security"].map((k) => scores[k]);
-  if (parts.some((v) => typeof v !== "number")) return scores;
-  return { overall: Math.round(parts.reduce((a, b) => a + b, 0) / parts.length), ...scores };
-}
-
-/** Lists every score below its threshold, and every required score the report does not have. */
-export function checkScores(scores: Record<string, number>, min: MinScore | undefined): string[] {
-  if (!min) return [];
-  const all = withOverall(scores);
-  const required: Array<[string, number]> =
-    "all" in min ? Object.keys(all).map((k) => [k, min.all]) : (Object.entries(min.categories) as Array<[ScoreCategory, number]>);
-  const failures: string[] = [];
-  for (const [key, threshold] of required) {
-    const score = all[key];
-    if (typeof score !== "number") failures.push(`${key} score is missing from the audit report`);
-    else if (score < threshold) failures.push(`${key} score ${score} is below ${threshold}`);
-  }
-  if (required.length === 0) failures.push("the audit report has no scores");
-  return failures;
-}
-
-export async function runAuditMode(client: Client, cfg: Config): Promise<ModeOutcome> {
-  const url = cfg.url!;
-  try {
-    const report = await client.audit({ url }, { timeoutMs: cfg.timeoutMs });
-    const scores = withOverall(report.scores ?? {});
-    const file = await writeJson(cfg.outputDir, `${baseName(url, "audit")}.json`, report);
-    const rows = Object.entries(scores).map(([k, v]) => `| ${k} | ${v} |`);
-    return {
-      results: [
-        { url, device: "-", id: report.id, status: report.status, files: [file], creditsCharged: report.creditsCharged ?? 0, errorCode: null },
-      ],
-      outputs: { "audit-scores": JSON.stringify(scores) },
-      gateFailures: checkScores(scores, cfg.minScore),
-      details: rows.length ? ["### Audit scores", "", "| Score | Value |", "| --- | --- |", ...rows].join("\n") : undefined,
-    };
-  } catch (err) {
-    return {
-      results: [{ url, device: "-", id: errorId(err), files: [], ...errorFields(err) }],
-      outputs: {},
-      // No report means no score: a threshold that was not checked has not been met.
-      gateFailures: cfg.minScore ? ["the audit did not finish, so its scores could not be checked"] : [],
-    };
-  }
-}
-
-const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/avif": "avif" };
-
-export async function runCompareMode(client: Client, cfg: Config): Promise<ModeOutcome> {
-  const url = cfg.url!;
-  const device = cfg.profiles.join(",");
-  try {
-    const cmp = await client.compare({ url, profiles: cfg.profiles }, { timeoutMs: cfg.timeoutMs });
-    const files: string[] = [];
-    await mkdir(cfg.outputDir, { recursive: true });
-    for (const run of cmp.results) {
-      if (!run.imageBase64) continue;
-      const file = path.join(cfg.outputDir, `${baseName(url, run.profile)}.${IMAGE_EXT[run.imageMime ?? ""] ?? "png"}`);
-      await writeFile(file, Buffer.from(run.imageBase64, "base64"));
-      files.push(file);
-    }
-    const summary = { ...cmp, results: cmp.results.map(({ imageBase64: _drop, ...rest }) => rest) };
-    files.push(await writeJson(cfg.outputDir, `${baseName(url, "comparison")}.json`, summary));
-    const rows = cmp.results.map(
-      (r) => `| ${r.profile} | ${r.status} | ${r.viewport?.width}x${r.viewport?.height} | ${r.contentParityPct}% | ${r.latencyDeltaMs} ms |`,
-    );
-    // A comparison completes even when devices fail: each device has its own status.
-    const failed = (cmp.results as Array<ComparisonRun & { errorCode?: string | null }>).filter((r) => r.status !== "completed");
-    const result: Result = { url, device, id: cmp.id, status: cmp.status ?? "completed", files, creditsCharged: cmp.creditsCharged ?? 0, errorCode: null };
-    if (failed.length) {
-      const names = failed.map((r) => `${r.profile} (${r.errorCode ?? r.status})`).join(", ");
-      Object.assign(result, {
-        status: "failed",
-        errorCode: failed.find((r) => r.errorCode)?.errorCode ?? "CAPTURE_FAILED",
-        errorMessage: `${failed.length} of ${cmp.results.length} devices failed: ${names}.`,
-      });
-    }
-    return {
-      results: [result],
-      outputs: {},
-      gateFailures: [],
-      details: ["### Comparison", "", "| Profile | Status | Viewport | Content parity | Latency delta |", "| --- | --- | --- | --- | --- |", ...rows].join("\n"),
-    };
-  } catch (err) {
-    return { results: [{ url, device, id: errorId(err), files: [], ...errorFields(err) }], outputs: {}, gateFailures: [] };
-  }
+  return { results, outputs: { "run-id": String(run.id), "run-status": String(run.status) } };
 }

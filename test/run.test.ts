@@ -149,19 +149,6 @@ describe("run", () => {
     expect(errors.join("")).not.toContain("phk_part");
   });
 
-  it("fails an audit below min-score even with fail-on-error: false", async () => {
-    setInputs({ "api-key": "k", mode: "audit", url: "https://a.dev", "min-score": "90", "fail-on-error": "false", "output-dir": dir });
-    const client = mockClient({
-      audit: async () => ({ id: "aud_1", status: "completed", scores: { performance: 95, accessibility: 88, seo: 99, security: 91 } }),
-    });
-    const writes: string[] = [];
-    vi.mocked(process.stdout.write).mockImplementation((s) => (writes.push(String(s)), true));
-    await run(deps({}, client));
-    expect(process.exitCode).toBe(1);
-    expect(writes.join("")).toContain("Audit thresholds not met: accessibility score 88 is below 90");
-    expect(JSON.parse(outputs()["audit-scores"]).overall).toBe(93);
-  });
-
   it("does not fail the step when the pull request comment cannot be written", async () => {
     setInputs({ "api-key": "k", urls: "https://a.dev", "output-dir": dir, "comment-on-pr": "true", "github-token": "t" });
     const client = mockClient({ capture: async () => ({ id: "c", status: "completed", creditsCharged: 1 }) });
