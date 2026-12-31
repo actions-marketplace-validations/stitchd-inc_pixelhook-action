@@ -6,6 +6,7 @@ import { deploymentState, deploymentUrl } from "./event.js";
 import { type Config, parseInputs } from "./inputs.js";
 import { type ModeOutcome, runCaptures, runFlowMode } from "./modes.js";
 import { type CommentApi, commentBody, commentMarker, type ReportLinks, summaryMarkdown, totalCredits, upsertComment } from "./report.js";
+import { publicText } from "./redact.js";
 import { type Client, isOk } from "./types.js";
 
 export interface GitHubContext {
@@ -41,7 +42,7 @@ function runUrlOf(c: GitHubContext): string | undefined {
   }
 }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const message = (err: unknown) => publicText(err instanceof Error ? err.message : String(err));
 
 export async function run(deps: Deps): Promise<void> {
   const apiKey = core.getInput("api-key");
@@ -69,6 +70,7 @@ async function runAction({ context, createClient, uploadArtifact, getOctokit }: 
     if (isOk(r)) core.info(line);
     else if (r.status === "skipped") core.info(`${line} (not started after an earlier failure)`);
     else core.error(line);
+    for (const warning of r.warnings ?? []) core.warning(`${r.url} [${r.device}]: ${warning}`);
   }
 
   const runUrl = runUrlOf(context);

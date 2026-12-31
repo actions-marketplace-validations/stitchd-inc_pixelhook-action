@@ -80,7 +80,7 @@ outputs:
   capture-ids:
     description: JSON array of the capture or run ids.
   results:
-    description: "JSON array of {url, device, id, status, files, creditsCharged, errorCode}."
+    description: "JSON array of {url, device, id, status, files, creditsCharged, errorCode, warnings}. url has no query values."
   output-dir:
     description: Folder with the downloaded files.
   credits-charged:

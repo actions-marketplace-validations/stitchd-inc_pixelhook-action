@@ -135,7 +135,18 @@ describe("runCaptures", () => {
     });
     const { results } = await runCaptures(client, config({ urls: "https://a.dev\nhttps://down.dev", "fail-on-error": "false", "output-dir": tmp() }));
     expect(results[0]).toMatchObject({ id: "cap_ok", status: "completed", errorCode: "DOWNLOAD_FAILED", creditsCharged: 1 });
-    expect(results[1]).toMatchObject({ id: null, status: "error", errorCode: "CONNECTION_ERROR" });
+    // The capture was accepted, and can still finish.
+    expect(results[1]).toMatchObject({ id: "job_2", status: "error", errorCode: "CONNECTION_ERROR" });
+  });
+
+  it("has no id for a capture that was refused", async () => {
+    const client = mockClient({
+      submitCapture: async () => {
+        throw new PixelhookError("No credits left", 402, "QUOTA_EXCEEDED");
+      },
+    });
+    const { results } = await runCaptures(client, config({ urls: "https://a.dev", "output-dir": tmp() }));
+    expect(results[0]).toMatchObject({ id: null, status: "error", errorCode: "QUOTA_EXCEEDED" });
   });
 });
 

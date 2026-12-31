@@ -36,11 +36,12 @@ const slug = (s: string) =>
     .slice(0, 80)
     .replace(/[-._]+$/, "");
 
-/** `<host>-<path-slug>-<suffix>`, e.g. `example.com-pricing-desktop`. The root path is `home`. */
+/** `<host>-<path and query names>-<suffix>`, e.g. `example.com-pricing-desktop`. The root path is `home`. */
 export function baseName(url: string, suffix: string): string {
   const u = new URL(url);
   const host = slug(u.host.replace(":", "-")) || "page";
-  const page = slug(`${u.pathname}${u.search}`) || "home";
+  // Only the names of the query: a value can be a secret, and files are uploaded.
+  const page = slug([u.pathname, ...u.searchParams.keys()].join("-")) || "home";
   return [host, page, slug(suffix)].filter(Boolean).join("-");
 }
 

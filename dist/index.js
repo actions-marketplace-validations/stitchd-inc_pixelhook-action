@@ -107350,7 +107350,7 @@ var slug = (s) => s.toLowerCase().replace(/[^a-z0-9._]+/g, "-").replace(/^[-._]+
 function baseName(url2, suffix) {
   const u = new URL(url2);
   const host = slug(u.host.replace(":", "-")) || "page";
-  const page = slug(`${u.pathname}${u.search}`) || "home";
+  const page = slug([u.pathname, ...u.searchParams.keys()].join("-")) || "home";
   return [host, page, slug(suffix)].filter(Boolean).join("-");
 }
 function uniqueName(base, used) {
@@ -107388,6 +107388,10 @@ async function writeJson(outputDir, name, value) {
   return file;
 }
 
+// src/redact.ts
+var hideValues = (url2) => url2.replace(/\/\/[^/?#@]*@/, "//REDACTED@").replace(/([?&#][^=&#]*)=[^&#]+/g, "$1=REDACTED");
+var publicText = (text) => text.replace(/https?:\/\/[^\s"'<>`]+/gi, hideValues);
+
 // src/types.ts
 var isOk = (r) => r.status === "completed" && !r.errorCode;
 
@@ -107400,6 +107404,11 @@ async function pool(items, limit, fn, stop = () => false) {
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
+var errorText = (err) => publicText(err?.message ?? String(err));
+function warningsOf(record, submission = []) {
+  const all = [...submission, ...record?.diagnostics?.warnings ?? []].map(publicText);
+  return all.length ? all : void 0;
+}
 function errorFields(err) {
   if (err instanceof PixelhookError) {
     const body2 = err.body ?? {};
@@ -107407,10 +107416,10 @@ function errorFields(err) {
       status: err.status === 422 && typeof body2.status === "string" ? body2.status : "error",
       creditsCharged: typeof body2.creditsCharged === "number" ? body2.creditsCharged : 0,
       errorCode: err.code ?? `HTTP_${err.status}`,
-      errorMessage: err.message
+      errorMessage: publicText(err.message)
     };
   }
-  return { status: "error", creditsCharged: 0, errorCode: "ACTION_ERROR", errorMessage: err?.message ?? String(err) };
+  return { status: "error", creditsCharged: 0, errorCode: "ACTION_ERROR", errorMessage: errorText(err) };
 }
 function errorId(err) {
   const body2 = err instanceof PixelhookError ? err.body : void 0;
@@ -107423,7 +107432,7 @@ async function runCaptures(client2, cfg) {
     (url2) => devices.map((device) => ({ url: url2, device, base: uniqueName(baseName(url2, device ?? "preset"), used) }))
   );
   const results = jobs.map(({ url: url2, device }) => ({
-    url: url2,
+    url: publicText(url2),
     device: device ?? "preset",
     id: null,
     status: "skipped",
@@ -107446,18 +107455,30 @@ async function runCaptures(client2, cfg) {
         ...device ? { deviceProfile: device } : {},
         ...cfg.formats.length ? { formats: cfg.formats } : {}
       };
+      let submitted;
       try {
-        const record = await client2.capture(options, { timeoutMs: cfg.timeoutMs });
-        Object.assign(result, { id: record.id, status: record.status, creditsCharged: record.creditsCharged ?? 0 });
+        submitted = await client2.submitCapture(options);
+        const record = await client2.waitForCapture(submitted.id, { timeoutMs: cfg.timeoutMs });
+        Object.assign(result, {
+          id: record.id,
+          status: record.status,
+          creditsCharged: record.creditsCharged ?? 0,
+          warnings: warningsOf(record, submitted.warnings)
+        });
         const used2 = record;
         if (!device && used2.deviceProfile) result.device = used2.deviceProfile;
         const formats = cfg.formats.length ? cfg.formats : used2.formats ?? DEFAULT_FORMATS;
         result.files = await saveCaptureFiles(client2, record, formats, cfg.outputDir, base);
       } catch (err) {
         if (result.id) {
-          Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: err.message });
+          Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: errorText(err) });
         } else {
-          Object.assign(result, { id: errorId(err), ...errorFields(err) });
+          const record = err instanceof PixelhookError ? err.body : void 0;
+          Object.assign(result, {
+            id: errorId(err) ?? submitted?.id ?? null,
+            ...errorFields(err),
+            warnings: warningsOf(record, submitted?.warnings)
+          });
         }
       }
       if (!isOk(result)) failed = true;
@@ -107482,7 +107503,7 @@ async function runFlowMode(client2, cfg) {
   const used = /* @__PURE__ */ new Set();
   const results = [];
   for (const c of captures) {
-    const url2 = c.targetUrl ?? `flow:${flowId}`;
+    const url2 = c.targetUrl ? publicText(c.targetUrl) : `flow:${flowId}`;
     const device = c.deviceProfile ?? "-";
     const result = {
       url: url2,
@@ -107492,7 +107513,8 @@ async function runFlowMode(client2, cfg) {
       files: [],
       creditsCharged: c.creditsCharged ?? 0,
       errorCode: c.status === "completed" ? null : c.errorCode ?? "CAPTURE_FAILED",
-      errorMessage: c.errorMessage ?? void 0
+      errorMessage: c.errorMessage ? publicText(c.errorMessage) : void 0,
+      warnings: warningsOf(c)
     };
     if (result.status === "completed" && c.formats?.length) {
       try {
@@ -107503,7 +107525,7 @@ async function runFlowMode(client2, cfg) {
         const base = uniqueName(c.targetUrl ? baseName(c.targetUrl, device) : `flow-${run2.id}-${device}`, used);
         result.files = await saveCaptureFiles(client2, record, c.formats, cfg.outputDir, base);
       } catch (err) {
-        Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: err.message });
+        Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: errorText(err) });
       }
     }
     results.push(result);
@@ -107518,7 +107540,7 @@ async function runFlowMode(client2, cfg) {
     files: [runFile],
     creditsCharged: Math.max(0, (run2.creditsCharged ?? 0) - capturesTotal),
     errorCode: run2.status === "completed" ? null : "FLOW_RUN_FAILED",
-    errorMessage: run2.errorMessage ?? void 0
+    errorMessage: run2.errorMessage ? publicText(run2.errorMessage) : void 0
   });
   return { results, outputs: { "run-id": String(run2.id), "run-status": String(run2.status) } };
 }
@@ -107611,7 +107633,7 @@ function runUrlOf(c) {
     return void 0;
   }
 }
-var message = (err) => err instanceof Error ? err.message : String(err);
+var message = (err) => publicText(err instanceof Error ? err.message : String(err));
 async function run(deps) {
   const apiKey = getInput("api-key");
   if (apiKey) setSecret(apiKey);
@@ -107636,6 +107658,7 @@ async function runAction({ context: context5, createClient, uploadArtifact: uplo
     if (isOk(r)) info(line);
     else if (r.status === "skipped") info(`${line} (not started after an earlier failure)`);
     else error(line);
+    for (const warning2 of r.warnings ?? []) warning(`${r.url} [${r.device}]: ${warning2}`);
   }
   const runUrl = runUrlOf(context5);
   const links = { runUrl, artifactName: cfg.artifactName };

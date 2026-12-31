@@ -184,7 +184,7 @@ Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.
 | Output | Description |
 | --- | --- |
 | `capture-ids` | JSON array of the capture ids (or the run id). |
-| `results` | JSON array of `{url, device, id, status, files, creditsCharged, errorCode}`. `status` is `completed`, `failed`, `blocked`, `error` (the request failed) or `skipped` (not started after an earlier failure). `errorCode` is `null` on success. |
+| `results` | JSON array of `{url, device, id, status, files, creditsCharged, errorCode, warnings}`. `url` has no query values (see [Security](#security)). `status` is `completed`, `failed`, `blocked`, `error` (the request failed) or `skipped` (not started after an earlier failure). `errorCode` is `null` on success. `warnings` is only there when Pixelhook reported any, for example an unknown name in `capture-options`. |
 | `output-dir` | The folder with the files. |
 | `credits-charged` | Total credits charged. |
 | `run-id` | Flow mode. The flow run id. |
@@ -192,7 +192,7 @@ Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.
 
 ## Files
 
-Each file is named `<host>-<path>-<device>.<extension>`, for example `example.com-pricing-iphone_15_pro.png`. The home page is `home`. If two captures get the same name, the action adds `-2`, `-3` and so on.
+Each file is named `<host>-<path>-<device>.<extension>`, for example `example.com-pricing-iphone_15_pro.png`. The home page is `home`. The name also has the names of the URL's query parameters, but not their values. If two captures get the same name, the action adds `-2`, `-3` and so on.
 
 | Format | File |
 | --- | --- |
@@ -207,7 +207,8 @@ The action runs at most 3 captures at a time. The Pixelhook API also limits how 
 
 - The action does not need `actions/checkout`. Do not run code from the pull request in the same job as the API key.
 - Use `pull_request`, not `pull_request_target`.
-- Pin the action to a full commit SHA if your policy requires it, for example `uses: stitchd-inc/pixelhook-action@<commit sha> # v2.0.0`.
+- Pin the action to a full commit SHA if your policy requires it, for example `uses: stitchd-inc/pixelhook-action@<commit sha> # v2.1.0`.
+- The action does not show the values of a URL's query (`?token=…`) in logs, outputs, comments, summaries or file names: it writes `REDACTED`. The files themselves can contain the page's address. If the page needs a token, for example to get past the protection of a preview deployment, send it as a header: `capture-options: '{"headers":{"x-vercel-protection-bypass":"${{ secrets.BYPASS_TOKEN }}"}}'`.
 - URLs with a user name or password are refused. To capture a page behind HTTP Basic auth, put `httpAuth` in `capture-options` and read the password from a secret.
 
 ## Development

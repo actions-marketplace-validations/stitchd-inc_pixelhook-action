@@ -13,15 +13,26 @@ export function config(inputs: Record<string, string> = {}, eventUrl?: string): 
 
 type Fn = (...args: any[]) => unknown;
 
-/** A client whose methods are all spies; pass implementations to override them. */
-export function mockClient(overrides: Partial<Record<keyof Client, Fn>> = {}) {
-  const impl: Record<keyof Client, Fn> = {
-    capture: async () => undefined,
+/**
+ * A client whose methods are all spies; pass implementations to override them. `capture` stands for a submission
+ * and its wait: it gets the options and the wait options, and gives the record.
+ */
+export function mockClient(overrides: Partial<Record<keyof Client | "capture", Fn>> = {}) {
+  const capture = vi.fn(overrides.capture ?? (async () => undefined));
+  const running = new Map<string, unknown>();
+  const impl: Record<keyof Client | "capture", Fn> = {
+    submitCapture: async (options) => {
+      const id = `job_${running.size + 1}`;
+      running.set(id, options);
+      return { id };
+    },
+    waitForCapture: async (id, wait) => capture(running.get(id), wait),
     downloadArtifact: async () => new Uint8Array([137, 80, 78, 71]),
     getCapture: async () => undefined,
     runFlow: async () => undefined,
     ...overrides,
+    capture,
   };
-  const spies = Object.fromEntries(Object.entries(impl).map(([k, f]) => [k, vi.fn(f)]));
-  return spies as unknown as Client & Record<keyof Client, ReturnType<typeof vi.fn>>;
+  const spies = Object.fromEntries(Object.entries(impl).map(([k, f]) => [k, vi.isMockFunction(f) ? f : vi.fn(f)]));
+  return spies as unknown as Client & Record<keyof Client | "capture", ReturnType<typeof vi.fn>>;
 }

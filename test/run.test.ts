@@ -7,7 +7,8 @@ import { mockClient, tmp } from "./helpers.js";
 
 let dir: string;
 let outputFile: string;
-let summaryFile: string;
+// The same for every test: core.summary keeps the first path that it reads.
+const summaryFile = path.join(tmp(), "summary.md");
 const savedEnv = { ...process.env };
 
 function setInputs(inputs: Record<string, string>) {
@@ -46,7 +47,6 @@ function deps(context: Partial<GitHubContext>, client = mockClient()) {
 beforeEach(() => {
   dir = tmp();
   outputFile = path.join(dir, "output.txt");
-  summaryFile = path.join(dir, "summary.md");
   writeFileSync(outputFile, "");
   writeFileSync(summaryFile, "");
   process.env.GITHUB_OUTPUT = outputFile;
@@ -61,6 +61,66 @@ afterEach(() => {
 });
 
 describe("run", () => {
+  it("leaves query values out of everything it publishes, and still captures the full URL", async () => {
+    const stdout = vi.mocked(process.stdout.write);
+    const urls = "https://a.dev/?bypass=s3cret-1, https://a.dev/?bypass=s3cret-2";
+    setInputs({
+      "api-key": "phk_secret",
+      urls,
+      "output-dir": path.join(dir, "shots"),
+      "comment-on-pr": "true",
+      "github-token": "t",
+      "fail-on-error": "false",
+    });
+    const client = mockClient({
+      capture: vi.fn(async ({ url }) => {
+        if (url.endsWith("2")) throw new PixelhookError(`${url} returned 500`, 422, "HTTP_STATUS_5XX", { id: "cap_2", status: "failed" });
+        return { id: "cap_1", status: "completed", diagnostics: { warnings: [`${url} was slow`] } };
+      }),
+    });
+    const d = deps({ eventName: "pull_request", payload: { pull_request: { number: 7 } } }, client);
+    await run(d);
+
+    expect(client.submitCapture.mock.calls.map(([o]) => o.url)).toEqual(urls.split(", "));
+    const results = JSON.parse(outputs().results);
+    expect(results.map((r: { url: string }) => r.url)).toEqual(Array(2).fill("https://a.dev/?bypass=REDACTED"));
+    expect(results[0].files).toEqual([path.join(dir, "shots", "a.dev-bypass-desktop.png")]);
+    const published = [
+      stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+      readFileSync(outputFile, "utf8"),
+      readFileSync(summaryFile, "utf8"),
+      d.octokit.rest.issues.createComment.mock.calls[0][0].body,
+    ];
+    expect(published[0]).toContain("https://a.dev/?bypass=REDACTED was slow");
+    expect(published[2]).toContain("returned 500");
+    for (const text of published) expect(text).not.toContain("s3cret");
+  });
+
+  it("warns about capture options that Pixelhook ignored, also when the capture failed", async () => {
+    const stdout = vi.mocked(process.stdout.write);
+    setInputs({
+      "api-key": "phk_secret",
+      urls: "https://a.dev/ok, https://a.dev/bad",
+      "output-dir": path.join(dir, "shots"),
+      "capture-options": '{"fullpage":true}',
+      "fail-on-error": "false",
+    });
+    const warnings = ["Unknown field fullpage was ignored. Did you mean fullPage?"];
+    const client = mockClient({
+      submitCapture: async ({ url }) => ({ id: url.endsWith("ok") ? "cap_ok" : "cap_bad", warnings }),
+      waitForCapture: async (id) => {
+        if (id === "cap_bad") throw new PixelhookError("Job still running", 0, "JOB_TIMEOUT");
+        return { id, status: "completed" };
+      },
+    });
+    await run(deps({}, client));
+    const log = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(log).toContain(`::warning::https://a.dev/ok [desktop]: ${warnings[0]}`);
+    expect(log).toContain(`::warning::https://a.dev/bad [desktop]: ${warnings[0]}`);
+    // A capture that is still running can be looked up later.
+    expect(JSON.parse(outputs()["capture-ids"])).toEqual(["cap_ok", "cap_bad"]);
+  });
+
   it("captures the deployment_status URL, uploads files, writes outputs and summary", async () => {
     setInputs({ "api-key": "phk_secret", "output-dir": path.join(dir, "shots"), "device-profiles": "desktop,pixel_8" });
     const client = mockClient({ capture: vi.fn(async () => ({ id: "cap_1", status: "completed", creditsCharged: 1 })) });
