@@ -1,7 +1,7 @@
 import type { PixelhookClient } from "@pixelhook/sdk";
 
 /** The SDK methods the action uses (a subset, so tests can mock it). */
-export type Client = Pick<PixelhookClient, "capture" | "downloadArtifact" | "getCapture" | "runFlow" | "audit" | "compare">;
+export type Client = Pick<PixelhookClient, "capture" | "downloadArtifact" | "getCapture" | "runFlow">;
 
 export interface Result {
   url: string;

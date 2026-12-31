@@ -1,29 +1,25 @@
 # End-to-end test: runs the action against the real Pixelhook API and checks what it produced.
 #
-# Needs the repository secret PIXELHOOK_API_KEY. Each run spends about 6 credits: 2 captures
-# (desktop + iPhone, 1 credit each) and 2 audits (2 credits each). The captures that are meant to
-# fail cost 0.
-# The comparison (Starter plan or above) and the flow run only run when you ask for them.
+# Needs the repository secret PIXELHOOK_API_KEY. Each run spends about 4 credits: 2 captures
+# (desktop + iPhone, 1 credit each) and 1 capture with an audit (2 credits). The captures that are
+# meant to fail cost 0.
+# The flow run only runs when you ask for it.
 #
 # It tests the code in this commit (`uses: ./`). To test the released version instead, run it
-# by hand with "Test the published v1 tag" ticked.
+# by hand with "Test the published v2 tag" ticked.
 name: E2E
 
 on:
   workflow_dispatch:
     inputs:
       url:
-        description: Page to capture, audit and compare
+        description: Page to capture and audit
         default: https://example.com
-      run-compare:
-        description: Also run a comparison (Starter plan or above)
-        type: boolean
-        default: false
       flow-id:
         description: Also run this Capture Flow (leave empty to skip)
         default: ""
       test-published:
-        description: Test the published v1 tag as well as this commit
+        description: Test the published v2 tag as well as this commit
         type: boolean
         default: false
   pull_request:
@@ -165,7 +161,7 @@ jobs:
           exit 1
 
   audit:
-    name: Audit and score gate
+    name: Audit
     needs: preflight
     if: needs.preflight.outputs.has-key == 'true'
     runs-on: ubuntu-latest
@@ -179,76 +175,20 @@ jobs:
         uses: ./
         with:
           api-key: ${{ secrets.PIXELHOOK_API_KEY }}
-          mode: audit
-          url: ${{ env.TEST_URL }}
-          min-score: "0"
+          urls: ${{ env.TEST_URL }}
+          formats: audit
           artifact-name: e2e-audit
 
       - name: Check the scores
         env:
-          SCORES: ${{ steps.audit.outputs.audit-scores }}
+          RESULTS: ${{ steps.audit.outputs.results }}
         run: |
           set -euo pipefail
-          echo "$SCORES" | jq .
-          for key in overall performance accessibility seo security; do
-            echo "$SCORES" | jq -e --arg k "$key" '.[$k] | type == "number" and . >= 0 and . <= 100' > /dev/null \
+          file=$(echo "$RESULTS" | jq -r '.[0].files[0]')
+          jq .scores "$file"
+          for key in performance accessibility seo security; do
+            jq -e --arg k "$key" '.scores[$k] | type == "number" and . >= 0 and . <= 100' "$file" > /dev/null \
               || { echo "::error::Score $key is missing or out of range"; exit 1; }
-          done
-
-      # A threshold the page does not reach must fail the step (a second audit). The scores output shows
-      # that the audit ran: an input error would fail the step too, without testing the gate.
-      - id: gate
-        continue-on-error: true
-        uses: ./
-        with:
-          api-key: ${{ secrets.PIXELHOOK_API_KEY }}
-          mode: audit
-          url: ${{ env.TEST_URL }}
-          min-score: "100"
-          upload-artifact: "false"
-
-      - name: Check that the score gate failed the step
-        env:
-          OUTCOME: ${{ steps.gate.outcome }}
-          SCORES: ${{ steps.gate.outputs.audit-scores }}
-        run: |
-          set -euo pipefail
-          echo "$SCORES" | jq -e 'length > 0' > /dev/null || { echo "::error::The gate step ran no audit"; exit 1; }
-          if echo "$SCORES" | jq -e 'all(.[]; . >= 100)' > /dev/null; then
-            echo "::warning::Every score is 100, so the gate could not be tested. Use another page."
-            exit 0
-          fi
-          [ "$OUTCOME" = failure ] || { echo "::error::min-score 100 should have failed the step (outcome: $OUTCOME)"; exit 1; }
-
-  compare:
-    name: Compare devices
-    needs: preflight
-    if: needs.preflight.outputs.has-key == 'true' && inputs.run-compare
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - id: compare
-        uses: ./
-        with:
-          api-key: ${{ secrets.PIXELHOOK_API_KEY }}
-          mode: compare
-          url: ${{ env.TEST_URL }}
-          profiles: desktop,pixel_8
-          artifact-name: e2e-compare
-
-      - name: Check the comparison
-        env:
-          RESULTS: ${{ steps.compare.outputs.results }}
-        run: |
-          set -euo pipefail
-          echo "$RESULTS" | jq .
-          test "$(echo "$RESULTS" | jq -r '.[0].status')" = completed || { echo "::error::Comparison did not complete"; exit 1; }
-          for f in $(echo "$RESULTS" | jq -r '.[].files[]'); do
-            [ -s "$f" ] || { echo "::error::Missing or empty file: $f"; exit 1; }
           done
 
   flow:
@@ -281,14 +221,14 @@ jobs:
           test "$RUN_STATUS" = completed || { echo "::error::Flow run ended $RUN_STATUS"; exit 1; }
 
   published:
-    name: Published v1 tag
+    name: Published v2 tag
     needs: preflight
     if: needs.preflight.outputs.has-key == 'true' && inputs.test-published
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - id: shot
-        uses: stitchd-inc/pixelhook-action@v1
+        uses: stitchd-inc/pixelhook-action@v2
         with:
           api-key: ${{ secrets.PIXELHOOK_API_KEY }}
           urls: ${{ env.TEST_URL }}

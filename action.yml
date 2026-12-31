@@ -1,5 +1,5 @@
 name: Pixelhook Website Capture
-description: Capture screenshots, PDFs, videos and Markdown of web pages, run Capture Flows, audits and device comparisons with Pixelhook.
+description: Capture screenshots, PDFs, videos and Markdown of web pages, and run Capture Flows with Pixelhook.
 author: Pixelhook
 branding:
   icon: camera
@@ -14,7 +14,7 @@ inputs:
     required: false
     default: https://pixelhook.dev
   mode:
-    description: "What to run: capture, flow, audit or compare."
+    description: "What to run: capture or flow."
     required: false
     default: capture
 
@@ -46,18 +46,6 @@ inputs:
     description: Capture Flow id to run (flow mode).
     required: false
 
-  # audit and compare modes
-  url:
-    description: Page to audit or compare. On a deployment_status event, defaults to the deployment URL.
-    required: false
-  min-score:
-    description: "Audit mode: fail when a score is below this. `80` checks the overall score and every category; `overall=80, accessibility=90` checks only those (overall, performance, accessibility, seo, security)."
-    required: false
-  profiles:
-    description: "Compare mode: 2 to 4 device profiles, separated by newlines or commas."
-    required: false
-    default: desktop,iphone_15_pro
-
   # common
   output-dir:
     description: Folder for the downloaded files.
@@ -76,7 +64,7 @@ inputs:
     required: false
     default: "true"
   timeout-seconds:
-    description: How long to wait for each capture, flow run, audit or comparison.
+    description: How long to wait for each capture or flow run.
     required: false
     default: "300"
   comment-on-pr:
@@ -90,7 +78,7 @@ inputs:
 
 outputs:
   capture-ids:
-    description: JSON array of the capture, run, audit or comparison ids.
+    description: JSON array of the capture or run ids.
   results:
     description: "JSON array of {url, device, id, status, files, creditsCharged, errorCode}."
   output-dir:
@@ -101,8 +89,6 @@ outputs:
     description: Flow mode. The flow run id.
   run-status:
     description: Flow mode. The flow run status (completed, failed, blocked or error).
-  audit-scores:
-    description: Audit mode. JSON object of the scores, with overall.
 
 runs:
   using: node24

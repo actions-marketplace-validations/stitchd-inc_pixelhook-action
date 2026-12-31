@@ -4,7 +4,7 @@ import * as core from "@actions/core";
 import { PixelhookClient } from "@pixelhook/sdk";
 import { deploymentState, deploymentUrl } from "./event.js";
 import { type Config, parseInputs } from "./inputs.js";
-import { type ModeOutcome, runAuditMode, runCaptures, runCompareMode, runFlowMode } from "./modes.js";
+import { type ModeOutcome, runCaptures, runFlowMode } from "./modes.js";
 import { type CommentApi, commentBody, commentMarker, type ReportLinks, summaryMarkdown, totalCredits, upsertComment } from "./report.js";
 import { type Client, isOk } from "./types.js";
 
@@ -27,8 +27,6 @@ export interface Deps {
 const MODES: Record<Config["mode"], (client: Client, cfg: Config) => Promise<ModeOutcome>> = {
   capture: runCaptures,
   flow: runFlowMode,
-  audit: runAuditMode,
-  compare: runCompareMode,
 };
 
 export const defaultClient = (cfg: Config): Client =>
@@ -64,7 +62,7 @@ async function runAction({ context, createClient, uploadArtifact, getOctokit }: 
   await mkdir(cfg.outputDir, { recursive: true });
   core.info(`Pixelhook ${cfg.mode}: starting.`);
   const outcome = await MODES[cfg.mode](createClient(cfg), cfg);
-  const { results, gateFailures } = outcome;
+  const { results } = outcome;
   const failures = results.filter((r) => !isOk(r) && r.status !== "skipped");
   for (const r of results) {
     const line = `${r.url} [${r.device}]: ${r.status}${r.errorCode ? ` ${r.errorCode}` : ""}${r.errorMessage ? ` - ${r.errorMessage}` : ""}`;
@@ -95,14 +93,14 @@ async function runAction({ context, createClient, uploadArtifact, getOctokit }: 
   for (const [key, value] of Object.entries(outcome.outputs)) core.setOutput(key, value);
 
   if (process.env.GITHUB_STEP_SUMMARY) {
-    await core.summary.addRaw(summaryMarkdown(cfg.mode, results, links, outcome.details, gateFailures)).write();
+    await core.summary.addRaw(summaryMarkdown(cfg.mode, results, links)).write();
   }
 
   const prNumber = context.payload.pull_request?.number;
   if (cfg.commentOnPr && context.eventName === "pull_request" && prNumber) {
     try {
       const marker = commentMarker(cfg.artifactName);
-      const body = commentBody(marker, cfg.mode, results, links, gateFailures);
+      const body = commentBody(marker, cfg.mode, results, links);
       const action = await upsertComment(getOctokit(cfg.githubToken), { ...context.repo, issue_number: prNumber }, marker, body);
       core.info(`Pull request comment ${action}.`);
     } catch (err) {
@@ -115,9 +113,7 @@ async function runAction({ context, createClient, uploadArtifact, getOctokit }: 
     ...(failures.length ? [`${failures.length} of ${results.length} Pixelhook jobs failed.`] : []),
     ...(uploadError ? [uploadError] : []),
   ];
-  if (gateFailures.length) {
-    core.setFailed(`Audit thresholds not met: ${gateFailures.join("; ")}.${problems.length ? ` ${problems.join(" ")}` : ""}`);
-  } else if (problems.length) {
+  if (problems.length) {
     if (cfg.failOnError) core.setFailed(problems.join(" "));
     else core.warning(`${problems.join(" ")} Continuing because fail-on-error is false.`);
   }

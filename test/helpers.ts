@@ -20,8 +20,6 @@ export function mockClient(overrides: Partial<Record<keyof Client, Fn>> = {}) {
     downloadArtifact: async () => new Uint8Array([137, 80, 78, 71]),
     getCapture: async () => undefined,
     runFlow: async () => undefined,
-    audit: async () => undefined,
-    compare: async () => undefined,
     ...overrides,
   };
   const spies = Object.fromEntries(Object.entries(impl).map(([k, f]) => [k, vi.fn(f)]));

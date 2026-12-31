@@ -3,9 +3,7 @@
 Capture your website in CI with [Pixelhook](https://pixelhook.dev). The action can:
 
 - take screenshots, PDFs, videos, Markdown and other formats of one or more pages, on several devices;
-- run a saved Capture Flow;
-- audit a page and fail the job when a score is too low;
-- compare a page across 2 to 4 devices.
+- run a saved Capture Flow.
 
 The action saves the files in a folder and uploads the folder as a workflow artifact. It also writes a results table to the job summary. If you turn on the pull request comment, it posts the same table on the pull request.
 
@@ -36,7 +34,7 @@ jobs:
     if: github.event.deployment_status.state == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: stitchd-inc/pixelhook-action@v1
+      - uses: stitchd-inc/pixelhook-action@v2
         with:
           api-key: ${{ secrets.PIXELHOOK_API_KEY }}
           device-profiles: |
@@ -65,7 +63,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: stitchd-inc/pixelhook-action@v1
+      - uses: stitchd-inc/pixelhook-action@v2
         with:
           api-key: ${{ secrets.PIXELHOOK_API_KEY }}
           urls: |
@@ -95,7 +93,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - id: flow
-        uses: stitchd-inc/pixelhook-action@v1
+        uses: stitchd-inc/pixelhook-action@v2
         with:
           api-key: ${{ secrets.PIXELHOOK_API_KEY }}
           mode: flow
@@ -110,41 +108,22 @@ jobs:
 
 The step fails when the run does not complete. The artifact has the run's files and `flow-run-<run id>.json`.
 
-### Audit gate with min-score
+### Audit a page
 
 ```yaml
-- uses: stitchd-inc/pixelhook-action@v1
+- uses: stitchd-inc/pixelhook-action@v2
   with:
     api-key: ${{ secrets.PIXELHOOK_API_KEY }}
-    mode: audit
-    url: https://staging.example.com/
-    min-score: overall=80, accessibility=90, security=70
+    urls: https://staging.example.com/
+    formats: png, audit
 ```
 
-`min-score` has two forms:
-
-- One number, for example `80`: the overall score and each category score must be 80 or more.
-- `category=number` pairs: only the scores that you name must reach their number. The categories are `overall`, `performance`, `accessibility`, `seo` and `security`.
-
-Scores go from 0 to 100. The overall score is the rounded mean of the four category scores, which is how Pixelhook calculates it. If a score that you set is missing from the report, the step fails. If a score is too low, or the audit does not finish, the step always fails, also with `fail-on-error: false`. The scores are in the job summary and in the `audit-scores` output. The full report is saved as `<host>-<path>-audit.json`.
-
-### Compare devices
-
-```yaml
-- uses: stitchd-inc/pixelhook-action@v1
-  with:
-    api-key: ${{ secrets.PIXELHOOK_API_KEY }}
-    mode: compare
-    url: https://www.example.com/
-    profiles: desktop, ipad_pro, iphone_15_pro
-```
-
-The action saves one image for each device and `<host>-<path>-comparison.json` (the comparison without the images). The job summary shows the content parity and the latency difference for each device. If a device fails, the step fails, and the files of the other devices are still saved.
+The `audit` format adds 1 credit. The report, with the performance, accessibility, SEO and security scores (0 to 100) and the findings, is saved as `<host>-<path>-<device>.audit.json`.
 
 ### Bot-protected pages and other countries
 
 ```yaml
-- uses: stitchd-inc/pixelhook-action@v1
+- uses: stitchd-inc/pixelhook-action@v2
   with:
     api-key: ${{ secrets.PIXELHOOK_API_KEY }}
     urls: https://www.example.com/
@@ -160,7 +139,7 @@ You can use either option alone. For the country list and the full pricing, read
 
 ```yaml
 - id: shots
-  uses: stitchd-inc/pixelhook-action@v1
+  uses: stitchd-inc/pixelhook-action@v2
   with:
     api-key: ${{ secrets.PIXELHOOK_API_KEY }}
     urls: https://www.example.com/
@@ -183,7 +162,7 @@ Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.
 | --- | --- | --- |
 | `api-key` | (required) | Pixelhook API key. Pass `${{ secrets.PIXELHOOK_API_KEY }}`. |
 | `base-url` | `https://pixelhook.dev` | Pixelhook API base URL. Must use `https`, except on `localhost`. |
-| `mode` | `capture` | `capture`, `flow`, `audit` or `compare`. |
+| `mode` | `capture` | `capture` or `flow`. |
 | `urls` | | Capture mode. Pages to capture, separated by newlines or commas. A comma inside a URL is kept: only a comma before the next `http://` or `https://` separates. On `deployment_status`, the deployment URL is used when this is empty. |
 | `formats` | `png`, or the preset's | Capture mode. `png`, `jpeg`, `avif`, `webp`, `tiff`, `gif`, `pdf`, `video`, `html`, `mhtml`, `markdown`, `text`, `metadata`, `elements`, `json`, `audit`, `accessibility` (WCAG 2.2 A and AA problems, 1 extra credit; an API key made before this format existed does not allow it). At most one image format. |
 | `device-profiles` | `desktop`, or the preset's | Capture mode. `desktop`, `desktop_1440p`, `desktop_4k`, `laptop`, `ipad_pro`, `iphone_15_pro`, `pixel_8`. The action makes one capture for each URL and each device. |
@@ -192,14 +171,11 @@ Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.
 | `capture-options` | | Capture mode. JSON object of other [capture options](https://pixelhook.dev/docs), added to each request, for example `{"blockAdsAndBanners":true,"failOn5xx":true}`. To redact text with your own pattern, use `{"redaction":{"customRegex":"ORD-[0-9]{6}","failOnError":true}}`: with `failOnError`, a capture fails with `REDACTION_FAILED`, free of charge, when the pattern cannot be applied. Its values win over `full-page`, `wait-for-selector` and `preset`. It cannot set `url`, `html`, `formats`, `deviceProfile`, `webhookUrl` or `byosUploadUrl`. |
 | `preset` | | Capture mode. Capture preset id or name. Inputs that you set win over the preset. |
 | `flow-id` | | Flow mode. The Capture Flow to run. |
-| `url` | | Audit and compare modes. The page. On `deployment_status`, the deployment URL is used when this is empty. |
-| `min-score` | | Audit mode. See [Audit gate with min-score](#audit-gate-with-min-score). |
-| `profiles` | `desktop,iphone_15_pro` | Compare mode. 2 to 4 device profiles. |
 | `output-dir` | `pixelhook-captures` | Folder for the files. |
 | `upload-artifact` | `true` | Upload `output-dir` as a workflow artifact. |
 | `artifact-name` | `pixelhook-captures` | Artifact name. In a matrix, give each job its own name. Also identifies the pull request comment, so two jobs with different names post two comments. |
-| `fail-on-error` | `true` | `true`: the step fails when a Pixelhook job fails, and no new captures start after the first failure. `false`: the action reports failures as warnings and runs all captures. A `min-score` that is not met still fails the step. |
-| `timeout-seconds` | `300` | How long to wait for each capture, flow run, audit or comparison. |
+| `fail-on-error` | `true` | `true`: the step fails when a Pixelhook job fails, and no new captures start after the first failure. `false`: the action reports failures as warnings and runs all captures. |
+| `timeout-seconds` | `300` | How long to wait for each capture or flow run. |
 | `comment-on-pr` | `false` | On `pull_request` events, post or update one comment. Needs `permissions: pull-requests: write`. If the comment cannot be written, the action logs a warning and does not fail. |
 | `github-token` | `${{ github.token }}` | Token for the comment. |
 
@@ -207,13 +183,12 @@ Pass the outputs through `env`, as shown. Do not write `${{ steps.shots.outputs.
 
 | Output | Description |
 | --- | --- |
-| `capture-ids` | JSON array of the capture ids (or the run, audit or comparison id). |
+| `capture-ids` | JSON array of the capture ids (or the run id). |
 | `results` | JSON array of `{url, device, id, status, files, creditsCharged, errorCode}`. `status` is `completed`, `failed`, `blocked`, `error` (the request failed) or `skipped` (not started after an earlier failure). `errorCode` is `null` on success. |
 | `output-dir` | The folder with the files. |
 | `credits-charged` | Total credits charged. |
 | `run-id` | Flow mode. The flow run id. |
 | `run-status` | Flow mode. The run status: `completed`, `failed`, `blocked`, or `error` if the run did not start. |
-| `audit-scores` | Audit mode. JSON object of the scores, with `overall`. |
 
 ## Files
 
@@ -232,7 +207,7 @@ The action runs at most 3 captures at a time. The Pixelhook API also limits how 
 
 - The action does not need `actions/checkout`. Do not run code from the pull request in the same job as the API key.
 - Use `pull_request`, not `pull_request_target`.
-- Pin the action to a full commit SHA if your policy requires it, for example `uses: stitchd-inc/pixelhook-action@<commit sha> # v1.0.0`.
+- Pin the action to a full commit SHA if your policy requires it, for example `uses: stitchd-inc/pixelhook-action@<commit sha> # v2.0.0`.
 - URLs with a user name or password are refused. To capture a page behind HTTP Basic auth, put `httpAuth` in `capture-options` and read the password from a secret.
 
 ## Development
@@ -249,13 +224,13 @@ npm run check-dist  # fails if dist/index.js is not the output of the current so
 
 ### End-to-end test
 
-`.github/workflows/e2e.yml` runs the action against the real Pixelhook API and checks what it produced: the outputs, the saved files, the uploaded artifacts, a failed capture with and without `fail-on-error`, and the audit scores and score gate. It needs the repository secret `PIXELHOOK_API_KEY` and is skipped without it.
+`.github/workflows/e2e.yml` runs the action against the real Pixelhook API and checks what it produced: the outputs, the saved files, the uploaded artifacts, an audit report, and a failed capture with and without `fail-on-error`. It needs the repository secret `PIXELHOOK_API_KEY` and is skipped without it.
 
 - It runs on pull requests that change `action.yml`, `dist/` or the workflow itself (not from forks, which get no secrets), and posts the results comment on the pull request.
-- Run it by hand from **Actions > E2E > Run workflow**. You can change the page, add a device comparison (Starter plan or above) or a Capture Flow run, and test the published `v1` tag as well as the current commit.
-- Each run spends about 6 credits: 2 captures (1 credit each) and 2 audits (2 credits each). The captures that are meant to fail cost nothing. A comparison adds 1 credit per device.
+- Run it by hand from **Actions > E2E > Run workflow**. You can change the page, add a Capture Flow run, and test the published `v2` tag as well as the current commit.
+- Each run spends about 4 credits: 2 captures (1 credit each) and 1 capture with an audit (2 credits). The captures that are meant to fail cost nothing.
 
-The code is in `src/`: `inputs.ts` reads and checks the inputs, `modes.ts` runs the four modes, `files.ts` names and saves the files, `report.ts` makes the summary and the comment, and `run.ts` connects them. The action uses the official [`@pixelhook/sdk`](https://www.npmjs.com/package/@pixelhook/sdk).
+The code is in `src/`: `inputs.ts` reads and checks the inputs, `modes.ts` runs the two modes, `files.ts` names and saves the files, `report.ts` makes the summary and the comment, and `run.ts` connects them. The action uses the official [`@pixelhook/sdk`](https://www.npmjs.com/package/@pixelhook/sdk).
 
 ## Releases
 

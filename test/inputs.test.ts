@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBool, parseCaptureOptions, parseFormats, parseList, parseMinScore } from "../src/inputs.js";
+import { parseBool, parseCaptureOptions, parseFormats, parseList } from "../src/inputs.js";
 import { config } from "./helpers.js";
 
 describe("parseList", () => {
@@ -94,11 +94,8 @@ describe("parseInputs", () => {
     expect(() => config({ mode: "nope" })).toThrow(/"mode" has an unknown value/);
     expect(() => config({ mode: "flow" })).toThrow(/"flow-id" is required/);
     expect(config({ mode: "flow", "flow-id": "flow_1" }).flowId).toBe("flow_1");
-    expect(() => config({ mode: "audit" })).toThrow(/"url" is required in audit mode/);
-    expect(config({ mode: "audit", url: "https://a.dev", "min-score": "80" }).minScore).toEqual({ all: 80 });
-    expect(config({ mode: "compare", url: "https://a.dev" }).profiles).toEqual(["desktop", "iphone_15_pro"]);
-    expect(() => config({ mode: "compare", url: "https://a.dev", profiles: "desktop" })).toThrow(/2 to 4/);
-    expect(config({ mode: "audit" }, "https://preview.example.com").url).toBe("https://preview.example.com/");
+    // Removed in 2.0.0: the message names the modes that are left.
+    expect(() => config({ mode: "audit" })).toThrow(/unknown value "audit". Use one of: capture, flow/);
   });
 
   it("validates timeout-seconds, base-url and comment-on-pr", () => {
@@ -128,19 +125,5 @@ describe("parseCaptureOptions", () => {
     expect(() => parseCaptureOptions("{nope")).toThrow(/not valid JSON/);
     expect(() => parseCaptureOptions("[1]")).toThrow(/must be a JSON object/);
     expect(() => parseCaptureOptions('{"url": "https://x.dev"}')).toThrow(/must not set url/);
-  });
-});
-
-describe("parseMinScore", () => {
-  it("reads one number or category=number pairs", () => {
-    expect(parseMinScore("")).toBeUndefined();
-    expect(parseMinScore("75")).toEqual({ all: 75 });
-    expect(parseMinScore("overall=80, accessibility=90")).toEqual({ categories: { overall: 80, accessibility: 90 } });
-  });
-  it("rejects bad values", () => {
-    expect(() => parseMinScore("101")).toThrow(/0 to 100/);
-    expect(() => parseMinScore("speed=50")).toThrow(/unknown value "speed"/);
-    expect(() => parseMinScore("seo")).toThrow(/0 to 100/);
-    expect(() => parseMinScore("seo=1=2")).toThrow(/category=number/);
   });
 });

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PixelhookError } from "@pixelhook/sdk";
 import { describe, expect, it } from "vitest";
-import { checkScores, pool, runAuditMode, runCaptures, runCompareMode, runFlowMode, withOverall } from "../src/modes.js";
+import { pool, runCaptures, runFlowMode } from "../src/modes.js";
 import { isOk } from "../src/types.js";
 import { config, mockClient, tmp } from "./helpers.js";
 
@@ -139,39 +139,6 @@ describe("runCaptures", () => {
   });
 });
 
-describe("audit threshold", () => {
-  const scores = { performance: 90, accessibility: 70, seo: 100, security: 80 };
-
-  it("computes the overall score as the rounded mean of the categories", () => {
-    expect(withOverall(scores).overall).toBe(85);
-    expect(withOverall({ overall: 50, seo: 10 }).overall).toBe(50);
-    expect(withOverall({ seo: 10 })).toEqual({ seo: 10 });
-  });
-
-  it("checks one threshold against every score", () => {
-    expect(checkScores(scores, undefined)).toEqual([]);
-    expect(checkScores(scores, { all: 70 })).toEqual([]);
-    expect(checkScores(scores, { all: 85 })).toEqual(["accessibility score 70 is below 85", "security score 80 is below 85"]);
-  });
-
-  it("checks only the given categories, and fails on missing scores", () => {
-    expect(checkScores(scores, { categories: { overall: 85, seo: 95 } })).toEqual([]);
-    expect(checkScores(scores, { categories: { overall: 86 } })).toEqual(["overall score 85 is below 86"]);
-    expect(checkScores({ seo: 90 }, { categories: { performance: 50 } })).toEqual(["performance score is missing from the audit report"]);
-    expect(checkScores({}, { all: 50 })).toEqual(["the audit report has no scores"]);
-  });
-
-  it("runs the audit, saves the report and returns gate failures", async () => {
-    const dir = tmp();
-    const client = mockClient({ audit: async () => ({ id: "aud_1", status: "completed", scores, creditsCharged: 3 }) });
-    const out = await runAuditMode(client, config({ mode: "audit", url: "https://a.dev", "min-score": "accessibility=75", "output-dir": dir }));
-    expect(out.results[0]).toMatchObject({ id: "aud_1", status: "completed", creditsCharged: 3, files: [path.join(dir, "a.dev-home-audit.json")] });
-    expect(out.gateFailures).toEqual(["accessibility score 70 is below 75"]);
-    expect(JSON.parse(out.outputs["audit-scores"])).toEqual({ overall: 85, ...scores });
-    expect(out.details).toContain("| accessibility | 70 |");
-  });
-});
-
 describe("runFlowMode", () => {
   it("saves the run and its capture files, and sets run outputs", async () => {
     const dir = tmp();
@@ -201,104 +168,5 @@ describe("runFlowMode", () => {
     const out = await runFlowMode(client, config({ mode: "flow", "flow-id": "flow_1", "output-dir": tmp() }));
     expect(out.results[0]).toMatchObject({ status: "error", errorCode: "FLOW_PAUSED" });
     expect(out.outputs["run-status"]).toBe("error");
-  });
-});
-
-describe("runCompareMode", () => {
-  const shot = (profile: string, extra: object = {}) => ({
-    profile,
-    status: "completed",
-    viewport: { width: 1280, height: 800 },
-    imageBase64: Buffer.from(profile).toString("base64"),
-    imageMime: "image/png",
-    contentParityPct: 100,
-    latencyDeltaMs: 0,
-    ...extra,
-  });
-  const lost = (profile: string, extra: object = {}) =>
-    shot(profile, { status: "failed", errorCode: "NAVIGATION_FAILED", imageBase64: null, imageMime: null, ...extra });
-  const compare = (results: object[]) => async () => ({ id: "cmp_1", status: "completed", creditsCharged: 1, summary: {}, results });
-
-  it("fails when a device failed, although the comparison itself completed", async () => {
-    const dir = tmp();
-    const client = mockClient({ compare: compare([shot("desktop"), lost("pixel_8")]) });
-    const cfg = config({ mode: "compare", url: "https://a.dev", profiles: "desktop,pixel_8", "output-dir": dir });
-    const { results } = await runCompareMode(client, cfg);
-    expect(results[0]).toMatchObject({
-      id: "cmp_1",
-      status: "failed",
-      errorCode: "NAVIGATION_FAILED",
-      errorMessage: "1 of 2 devices failed: pixel_8 (NAVIGATION_FAILED).",
-      creditsCharged: 1,
-    });
-    expect(isOk(results[0])).toBe(false);
-    // The device that worked keeps its image.
-    expect(results[0].files).toContain(path.join(dir, "a.dev-home-desktop.png"));
-  });
-
-  it("fails when every device failed, also without an error code", async () => {
-    const client = mockClient({ compare: compare([lost("desktop"), lost("pixel_8", { errorCode: undefined })]) });
-    const cfg = config({ mode: "compare", url: "https://a.dev", profiles: "desktop,pixel_8", "output-dir": tmp() });
-    const { results } = await runCompareMode(client, cfg);
-    expect(results[0]).toMatchObject({
-      status: "failed",
-      errorCode: "NAVIGATION_FAILED",
-      errorMessage: "2 of 2 devices failed: desktop (NAVIGATION_FAILED), pixel_8 (failed).",
-    });
-  });
-
-  it("writes one image per profile and a JSON summary without base64", async () => {
-    const dir = tmp();
-    const run = (profile: string) => ({
-      profile,
-      status: "completed",
-      durationMs: 1,
-      viewport: { width: 1, height: 1 },
-      pageTitle: null,
-      textLength: 1,
-      imageBase64: Buffer.from("img").toString("base64"),
-      imageMime: "image/jpeg",
-      contentParityPct: 100,
-      latencyDeltaMs: 0,
-    });
-    const client = mockClient({
-      compare: async () => ({
-        id: "cmp_1",
-        status: "completed",
-        url: "https://a.dev",
-        zeroRetention: false,
-        creditsCharged: 4,
-        summary: { profilesCompared: 2, succeeded: 2, textLengthDeltaMax: 0 },
-        results: [run("desktop"), run("pixel_8")],
-      }),
-    });
-    const out = await runCompareMode(client, config({ mode: "compare", url: "https://a.dev", profiles: "desktop,pixel_8", "output-dir": dir }));
-    expect(client.compare).toHaveBeenCalledWith({ url: "https://a.dev/", profiles: ["desktop", "pixel_8"] }, { timeoutMs: 300_000 });
-    expect(out.results[0]).toMatchObject({ id: "cmp_1", device: "desktop,pixel_8", creditsCharged: 4 });
-    expect(out.results[0].files.map((f) => path.basename(f))).toEqual([
-      "a.dev-home-desktop.jpg",
-      "a.dev-home-pixel_8.jpg",
-      "a.dev-home-comparison.json",
-    ]);
-    expect(readFileSync(path.join(dir, "a.dev-home-comparison.json"), "utf8")).not.toContain("imageBase64");
-  });
-});
-
-describe("min-score when the audit fails", () => {
-  const failing = () =>
-    mockClient({
-      audit: async () => {
-        throw new PixelhookError("Service unavailable", 503);
-      },
-    });
-  const audit = { mode: "audit", url: "https://a.dev" };
-
-  it("counts as a missed threshold", async () => {
-    const { gateFailures } = await runAuditMode(failing(), config({ ...audit, "min-score": "80" }));
-    expect(gateFailures).toEqual([expect.stringMatching(/did not finish/)]);
-  });
-
-  it("is only a failed job without a threshold", async () => {
-    expect((await runAuditMode(failing(), config(audit))).gateFailures).toEqual([]);
   });
 });
