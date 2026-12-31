@@ -1,7 +1,8 @@
-import type { CaptureFormat, CaptureOptions, CaptureRecord } from "@pixelhook/sdk";
+import type { CaptureFormat, CaptureOptions, CaptureRecord, JobAccepted } from "@pixelhook/sdk";
 import { PixelhookError } from "@pixelhook/sdk";
 import { baseName, OUTPUTS, saveCaptureFiles, uniqueName, writeJson } from "./files.js";
 import { type Config, DEFAULT_FORMATS } from "./inputs.js";
+import { publicText } from "./redact.js";
 import { type Client, isOk, type Result } from "./types.js";
 
 export const CONCURRENCY = 3;
@@ -26,6 +27,14 @@ export async function pool<T>(
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+const errorText = (err: unknown) => publicText((err as Error)?.message ?? String(err));
+
+/** Undefined when there are none, so that they are left out of the results. */
+function warningsOf(record: CaptureRecord | undefined, submission: string[] = []): string[] | undefined {
+  const all = [...submission, ...(record?.diagnostics?.warnings ?? [])].map(publicText);
+  return all.length ? all : undefined;
+}
+
 function errorFields(err: unknown): Pick<Result, "status" | "creditsCharged" | "errorCode" | "errorMessage"> {
   if (err instanceof PixelhookError) {
     const body = (err.body ?? {}) as { status?: string; creditsCharged?: number };
@@ -33,10 +42,10 @@ function errorFields(err: unknown): Pick<Result, "status" | "creditsCharged" | "
       status: err.status === 422 && typeof body.status === "string" ? body.status : "error",
       creditsCharged: typeof body.creditsCharged === "number" ? body.creditsCharged : 0,
       errorCode: err.code ?? `HTTP_${err.status}`,
-      errorMessage: err.message,
+      errorMessage: publicText(err.message),
     };
   }
-  return { status: "error", creditsCharged: 0, errorCode: "ACTION_ERROR", errorMessage: (err as Error)?.message ?? String(err) };
+  return { status: "error", creditsCharged: 0, errorCode: "ACTION_ERROR", errorMessage: errorText(err) };
 }
 
 function errorId(err: unknown): string | null {
@@ -53,7 +62,7 @@ export async function runCaptures(client: Client, cfg: Config): Promise<ModeOutc
     devices.map((device) => ({ url, device, base: uniqueName(baseName(url, device ?? "preset"), used) })),
   );
   const results: Result[] = jobs.map(({ url, device }) => ({
-    url,
+    url: publicText(url),
     device: device ?? "preset",
     id: null,
     status: "skipped",
@@ -77,9 +86,16 @@ export async function runCaptures(client: Client, cfg: Config): Promise<ModeOutc
         ...(device ? { deviceProfile: device } : {}),
         ...(cfg.formats.length ? { formats: cfg.formats } : {}),
       };
+      let submitted: JobAccepted | undefined;
       try {
-        const record = await client.capture(options, { timeoutMs: cfg.timeoutMs });
-        Object.assign(result, { id: record.id, status: record.status, creditsCharged: record.creditsCharged ?? 0 });
+        submitted = await client.submitCapture(options);
+        const record = await client.waitForCapture(submitted.id, { timeoutMs: cfg.timeoutMs });
+        Object.assign(result, {
+          id: record.id,
+          status: record.status,
+          creditsCharged: record.creditsCharged ?? 0,
+          warnings: warningsOf(record, submitted.warnings),
+        });
         // With a preset, the capture's own record says which formats and device the preset chose.
         const used = record as CaptureRecord & { formats?: CaptureFormat[]; deviceProfile?: string };
         if (!device && used.deviceProfile) result.device = used.deviceProfile;
@@ -88,9 +104,14 @@ export async function runCaptures(client: Client, cfg: Config): Promise<ModeOutc
       } catch (err) {
         if (result.id) {
           // The capture ran; saving a file failed.
-          Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: (err as Error).message });
+          Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: errorText(err) });
         } else {
-          Object.assign(result, { id: errorId(err), ...errorFields(err) });
+          const record = err instanceof PixelhookError ? (err.body as CaptureRecord | undefined) : undefined;
+          Object.assign(result, {
+            id: errorId(err) ?? submitted?.id ?? null,
+            ...errorFields(err),
+            warnings: warningsOf(record, submitted?.warnings),
+          });
         }
       }
       if (!isOk(result)) failed = true;
@@ -118,7 +139,7 @@ export async function runFlowMode(client: Client, cfg: Config): Promise<ModeOutc
   const used = new Set<string>();
   const results: Result[] = [];
   for (const c of captures as Array<CaptureRecord & { formats?: CaptureFormat[]; deviceProfile?: string }>) {
-    const url = c.targetUrl ?? `flow:${flowId}`;
+    const url = c.targetUrl ? publicText(c.targetUrl) : `flow:${flowId}`;
     const device = c.deviceProfile ?? "-";
     const result: Result = {
       url,
@@ -128,7 +149,8 @@ export async function runFlowMode(client: Client, cfg: Config): Promise<ModeOutc
       files: [],
       creditsCharged: c.creditsCharged ?? 0,
       errorCode: c.status === "completed" ? null : (c.errorCode ?? "CAPTURE_FAILED"),
-      errorMessage: c.errorMessage ?? undefined,
+      errorMessage: c.errorMessage ? publicText(c.errorMessage) : undefined,
+      warnings: warningsOf(c),
     };
     if (result.status === "completed" && c.formats?.length) {
       try {
@@ -139,7 +161,7 @@ export async function runFlowMode(client: Client, cfg: Config): Promise<ModeOutc
         const base = uniqueName(c.targetUrl ? baseName(c.targetUrl, device) : `flow-${run.id}-${device}`, used);
         result.files = await saveCaptureFiles(client, record, c.formats, cfg.outputDir, base);
       } catch (err) {
-        Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: (err as Error).message });
+        Object.assign(result, { errorCode: "DOWNLOAD_FAILED", errorMessage: errorText(err) });
       }
     }
     results.push(result);
@@ -155,7 +177,7 @@ export async function runFlowMode(client: Client, cfg: Config): Promise<ModeOutc
     files: [runFile],
     creditsCharged: Math.max(0, (run.creditsCharged ?? 0) - capturesTotal),
     errorCode: run.status === "completed" ? null : "FLOW_RUN_FAILED",
-    errorMessage: run.errorMessage ?? undefined,
+    errorMessage: run.errorMessage ? publicText(run.errorMessage) : undefined,
   });
   return { results, outputs: { "run-id": String(run.id), "run-status": String(run.status) } };
 }

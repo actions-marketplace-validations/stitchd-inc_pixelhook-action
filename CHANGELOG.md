@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 (2026-12-31)
+
+- Security: the values of a URL's query, which can be a bypass token, no longer appear in logs, the
+  outputs, the pull request comment, the job summary or file names. The names stay: `?token=REDACTED`.
+  If a later step uses the file of a URL with a query, its name changes: `a.dev-list-page-2-desktop.png`
+  is now `a.dev-list-page-desktop.png`.
+- The action shows a warning for a name in `capture-options` that Pixelhook does not know, for example a
+  misspelled one, and for other warnings of a capture. `results` has them in `warnings`.
+- `capture-ids` has a capture that did not finish within `timeout-seconds`.
+
 ## 2.0.0 (2026-12-31)
 
 Breaking:

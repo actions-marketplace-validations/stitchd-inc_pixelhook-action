@@ -8,7 +8,7 @@ describe("baseName", () => {
   it("builds <host>-<path-slug>-<device>", () => {
     expect(baseName("https://example.com/", "desktop")).toBe("example.com-home-desktop");
     expect(baseName("https://Example.com/Pricing/Teams", "iphone_15_pro")).toBe("example.com-pricing-teams-iphone_15_pro");
-    expect(baseName("http://localhost:3000/a b/?q=1&x=../../etc", "laptop")).toBe("localhost-3000-a-20b-q-1-x-..-..-etc-laptop");
+    expect(baseName("http://localhost:3000/a b/?q=1&x=../../etc", "laptop")).toBe("localhost-3000-a-20b-q-x-laptop");
   });
   it("never produces path separators and stays short", () => {
     const name = baseName(`https://a.dev/${"x/".repeat(200)}`, "desktop");
